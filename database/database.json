@@ -1,0 +1,12 @@
+{
+  "users": {},
+  "transactions": {},
+  "loans": {},
+  "settings": {
+    "currency": "SAAD COINS",
+    "salary": 2000,
+    "tax": 1.5,
+    "minimumTransfer": 5,
+    "minimumLoan": 1000
+  }
+}
