@@ -12,7 +12,7 @@ import {
   VoiceConnectionStatus,
 } from '@discordjs/voice';
 
-const VOICE_CHANNEL_ID = '1581253376379850766';
+const VOICE_CHANNEL_ID = '1583466325899214898';
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
@@ -24,9 +24,10 @@ player.on('error', (e) => console.error('Player error:', e.message));
 const commands = [
   {
     name: 'play',
-    description: 'Play a direct audio link (mp3 or radio stream)',
+    description: 'Play an audio file or direct link',
     options: [
-      { type: 3, name: 'url', description: 'Direct audio link', required: true },
+      { type: 11, name: 'file', description: 'Audio file', required: false },
+      { type: 3, name: 'url', description: 'Direct audio link', required: false },
     ],
     default_member_permissions: PermissionFlagsBits.ManageGuild.toString(),
   },
@@ -86,9 +87,13 @@ client.on(Events.InteractionCreate, async (i) => {
   if (!i.isChatInputCommand()) return;
   try {
     if (i.commandName === 'play') {
-      const url = i.options.getString('url');
-      if (!/^https?:\/\//i.test(url)) {
-        return i.reply({ content: 'أرسل رابط يبدأ بـ http', ephemeral: true });
+      const file = i.options.getAttachment('file');
+      const url = file?.url ?? i.options.getString('url');
+      if (!url || !/^https?:\/\//i.test(url)) {
+        return i.reply({
+          content: 'ارفق ملف صوت أو حط رابط مباشر',
+          ephemeral: true,
+        });
       }
       player.play(createAudioResource(url));
       await i.reply({ content: '▶️ بدأ التشغيل', ephemeral: true });
