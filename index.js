@@ -1,56 +1,133 @@
-const { Client, GatewayIntentBits } = require(“discord.js”);
+require("dotenv").config();
 
-console.log(“S7 SYSTEM: Starting…”);
+const {
+    Client,
+    GatewayIntentBits,
+    ActivityType
+} = require("discord.js");
 
-process.on(“unhandledRejection”, console.error);
-process.on(“uncaughtException”, console.error);
+const {
+    joinVoiceChannel,
+    createAudioPlayer,
+    createAudioResource,
+    AudioPlayerStatus,
+    VoiceConnectionStatus,
+    entersState
+} = require("@discordjs/voice");
 
-let balance, salary, transfer, music;
-
-try {
-balance = require(”./commands/balance”);
-salary = require(”./commands/salary”);
-transfer = require(”./commands/transfer”);
-music = require(”./commands/music”);
-} catch (error) {
-console.error(“COMMAND FILE ERROR:”, error);
-process.exit(1);
-}
+const ffmpeg = require("ffmpeg-static");
+const { spawn } = require("child_process");
+const path = require("path");
+const fs = require("fs");
 
 const client = new Client({
-intents: [
-GatewayIntentBits.Guilds,
-GatewayIntentBits.GuildMessages,
-GatewayIntentBits.MessageContent,
-GatewayIntentBits.GuildVoiceStates
-]
+    intents: [
+        GatewayIntentBits.Guilds,
+        GatewayIntentBits.GuildMessages,
+        GatewayIntentBits.MessageContent,
+        GatewayIntentBits.GuildVoiceStates
+    ]
 });
 
-client.once(“ready”, () => {
-console.log(S7 SYSTEM ONLINE: ${client.user.tag});
+const PREFIX = "!";
+
+let connection = null;
+let player = null;
+
+client.once("ready", () => {
+    console.log(`S7 SYSTEM ONLINE: ${client.user.tag}`);
+
+    client.user.setActivity("S7 SYSTEM", {
+        type: ActivityType.Playing
+    });
 });
 
-client.on(“messageCreate”, async (message) => {
-if (message.author.bot || !message.guild) return;
+client.on("messageCreate", async message => {
+    if (message.author.bot) return;
+    if (!message.content.startsWith(PREFIX)) return;
 
-try {
-    if (message.content === "!رصيدي") return await balance(message);
-    if (message.content === "!راتب") return await salary(message);
-    if (message.content.startsWith("!تحويل")) return await transfer(message);
-    if (
-        message.content.startsWith("!شغل") ||
-        ["!تخطي", "!ايقاف", "!قائمة"].includes(message.content)
-    ) {
-        return await music(message);
+    const args = message.content.slice(1).trim().split(/ +/);
+    const command = args.shift().toLowerCase();
+
+    if (command === "تشغيل") {
+
+        const channel = message.member.voice.channel;
+
+        if (!channel) {
+            return message.reply("❌ ادخل روم صوتي أولاً.");
+        }
+
+        const audioPath = path.join(__dirname, "audio.m4a");
+
+        if (!fs.existsSync(audioPath)) {
+            return message.reply("❌ ملف audio.m4a غير موجود.");
+        }
+
+        try {
+            connection = joinVoiceChannel({
+                channelId: channel.id,
+                guildId: message.guild.id,
+                adapterCreator: message.guild.voiceAdapterCreator,
+                selfDeaf: true
+            });
+
+            await entersState(
+                connection,
+                VoiceConnectionStatus.Ready,
+                30000
+            );
+
+            player = createAudioPlayer();
+
+            const resource = createAudioResource(audioPath);
+
+            player.play(resource);
+
+            connection.subscribe(player);
+
+            player.on(AudioPlayerStatus.Playing, () => {
+                console.log("Audio Playing");
+            });
+
+            player.on("error", error => {
+                console.error(error);
+            });
+
+            message.reply("🎵 تم تشغيل الموسيقى!");
+
+        } catch (error) {
+            console.error(error);
+            message.reply("❌ حدث خطأ أثناء تشغيل الصوت.");
+        }
     }
-} catch (error) {
-    console.error("COMMAND ERROR:", error);
-    await message.reply("❌ حدث خطأ أثناء تنفيذ الأمر.");
-}
 
+    if (command === "ايقاف") {
+        if (!player) return message.reply("لا يوجد صوت يعمل.");
+
+        player.stop();
+        message.reply("⏹️ تم إيقاف الموسيقى.");
+    }
+
+    if (command === "مغادرة") {
+        if (connection) {
+            connection.destroy();
+            connection = null;
+            player = null;
+        }
+
+        message.reply("👋 غادرت الروم الصوتي.");
+    }
+
+    if (command === "الاوامر") {
+        message.reply(`
+🎵 **S7 SYSTEM MUSIC**
+
+\`!تشغيل\` تشغيل الموسيقى
+\`!ايقاف\` إيقاف الموسيقى
+\`!مغادرة\` مغادرة الروم
+\`!الاوامر\` عرض الأوامر
+        `);
+    }
 });
 
-client.login(process.env.DISCORD_TOKEN)
-.catch(error => {
-console.error(“LOGIN ERROR:”, error);
-});
+client.login(process.env.TOKEN);
