@@ -39,3 +39,5 @@ client.on("messageCreate", async (message) => {
 });
 
 client.login(process.env.DISCORD_TOKEN);
+
+const music = require("./commands/music");
