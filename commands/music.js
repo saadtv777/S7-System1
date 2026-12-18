@@ -1,124 +1,126 @@
 const {
-    joinVoiceChannel,
-    createAudioPlayer,
-    createAudioResource,
-    AudioPlayerStatus,
-    NoSubscriberBehavior
-} = require("@discordjs/voice");
+joinVoiceChannel,
+createAudioPlayer,
+createAudioResource,
+AudioPlayerStatus,
+NoSubscriberBehavior,
+StreamType
+} = require(”@discordjs/voice”);
 
-const { EmbedBuilder } = require("discord.js");
-const { spawn } = require("child_process");
+const { spawn } = require(“child_process”);
+const ffmpegPath = require(“ffmpeg-static”);
+const fs = require(“fs”);
+const path = require(“path”);
 
 const queues = new Map();
 
 module.exports = async (message) => {
-    const args = message.content.split(" ");
-    const command = args[0];
-    const serverId = message.guild.id;
+const args = message.content.trim().split(/\s+/);
+const command = args[0];
+const guildId = message.guild.id;
 
-    if (!message.member.voice.channel) {
-        return message.reply("❌ ادخل روم صوتي أولاً.");
-    }
-
-    let queue = queues.get(serverId);
-
-    if (!queue) {
-        const connection = joinVoiceChannel({
-            channelId: message.member.voice.channel.id,
-            guildId: serverId,
-            adapterCreator: message.guild.voiceAdapterCreator
-        });
-
-        const player = createAudioPlayer({
-            behaviors: {
-                noSubscriber: NoSubscriberBehavior.Pause
-            }
-        });
-
-        connection.subscribe(player);
-
-        queue = {
-            connection,
-            player,
-            songs: [],
-            process: null
-        };
-
-        queues.set(serverId, queue);
-
-        player.on(AudioPlayerStatus.Idle, () => {
-            playNext(serverId);
-        });
-    }
-
-    if (command === "!ايقاف") {
-        queue.player.stop();
+if (command === "!ايقاف") {
+    const queue = queues.get(guildId);
+    if (!queue) return message.reply("لا توجد موسيقى تعمل.");
+    queue.songs = [];
+    queue.process?.kill();
+    queue.player.stop();
+    queue.connection.destroy();
+    queues.delete(guildId);
+    return message.reply("⏹️ تم إيقاف الموسيقى.");
+}
+if (!message.member.voice.channel) {
+    return message.reply("❌ ادخل روم صوتي أولاً.");
+}
+let queue = queues.get(guildId);
+if (!queue) {
+    const connection = joinVoiceChannel({
+        channelId: message.member.voice.channel.id,
+        guildId,
+        adapterCreator: message.guild.voiceAdapterCreator
+    });
+    const player = createAudioPlayer({
+        behaviors: {
+            noSubscriber: NoSubscriberBehavior.Play
+        }
+    });
+    connection.subscribe(player);
+    queue = {
+        connection,
+        player,
+        songs: [],
+        process: null
+    };
+    queues.set(guildId, queue);
+    player.on(AudioPlayerStatus.Idle, () => {
         queue.process?.kill();
-        queue.connection.destroy();
-        queues.delete(serverId);
-
-        return message.reply("⏹️ تم إيقاف الموسيقى.");
+        queue.process = null;
+        playNext(guildId);
+    });
+}
+if (command === "!شغل") {
+    const filename = args[1];
+    if (!filename) {
+        return message.reply("اكتب اسم ملف الصوت.");
     }
-
-    if (command === "!تخطي") {
-        queue.player.stop();
-        return message.reply("⏭️ تم تخطي الأغنية.");
+    const filePath = path.join(__dirname, "..", "songs", filename);
+    if (!fs.existsSync(filePath)) {
+        return message.reply("❌ الملف غير موجود داخل مجلد songs.");
     }
-
-    if (command === "!قائمة") {
-        const list = queue.songs.map((song, i) =>
-            `${i + 1}. ${song.name}`
-        ).join("\n");
-
-        return message.reply(list || "القائمة فارغة.");
+    queue.songs.push({
+        name: filename,
+        filePath
+    });
+    if (queue.player.state.status === AudioPlayerStatus.Idle) {
+        playNext(guildId);
     }
-
-    if (command === "!شغل") {
-        const url = args[1];
-
-        if (!url || !/^https:\/\//i.test(url)) {
-            return message.reply("أرسل رابط بث صوتي مباشر HTTPS.");
-        }
-
-        queue.songs.push({
-            name: url,
-            url
-        });
-
-        if (queue.player.state.status === AudioPlayerStatus.Idle) {
-            playNext(serverId);
-        }
-
-        return message.reply("🎵 تمت إضافة الرابط إلى قائمة التشغيل.");
+    return message.reply(`🎵 تمت إضافة ${filename} إلى قائمة التشغيل.`);
+}
+if (command === "!تخطي") {
+    if (queue.songs.length === 0 &&
+        queue.player.state.status === AudioPlayerStatus.Idle) {
+        return message.reply("لا توجد أغنية لتخطيها.");
     }
+    queue.player.stop();
+    return message.reply("⏭️ تم تخطي الأغنية.");
+}
+if (command === "!قائمة") {
+    const list = queue.songs.map((song, i) =>
+        `${i + 1}. ${song.name}`
+    ).join("\n");
+    return message.reply(list || "القائمة فارغة.");
+}
+
 };
 
-function playNext(serverId) {
-    const queue = queues.get(serverId);
-    if (!queue) return;
+function playNext(guildId) {
+const queue = queues.get(guildId);
+if (!queue) return;
 
-    const song = queue.songs.shift();
+const song = queue.songs.shift();
+if (!song) return;
+const ffmpeg = spawn(ffmpegPath, [
+    "-i", song.filePath,
+    "-vn",
+    "-f", "s16le",
+    "-ar", "48000",
+    "-ac", "2",
+    "pipe:1"
+]);
+queue.process = ffmpeg;
+ffmpeg.on("error", error => {
+    console.error("FFmpeg:", error);
+    queue.process = null;
+    playNext(guildId);
+});
+ffmpeg.on("close", code => {
+    if (code !== 0) {
+        console.error("FFmpeg exited:", code);
+    }
+});
+const resource = createAudioResource(ffmpeg.stdout, {
+    inputType: StreamType.Raw
+});
+queue.player.play(resource);
 
-    if (!song) return;
-
-    const ffmpeg = spawn("ffmpeg", [
-        "-re",
-        "-i", song.url,
-        "-analyzeduration", "0",
-        "-loglevel", "0",
-        "-f", "s16le",
-        "-ar", "48000",
-        "-ac", "2",
-        "pipe:1"
-    ]);
-
-    queue.process = ffmpeg;
-
-    const resource = createAudioResource(ffmpeg.stdout);
-
-    queue.player.play(resource);
-
-    ffmpeg.on("error", error => {
-        console.error("FFmpeg error:", error);
-    });
 }
