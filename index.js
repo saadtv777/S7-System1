@@ -85,14 +85,17 @@ function playMusic() {
 }
 
 // ===============================
-// SEASON 6 COUNTDOWN SYSTEM
+// SEASON 5 COUNTDOWN SYSTEM
 // ===============================
 
 const SEASON_CHANNEL_ID = "1581253376379850763";
 
 const SEASON_FILE = path.join(__dirname, "season.json");
 
+const SEASON_DURATION = 4 * 24 * 60 * 60 * 1000;
+
 let seasonData = {
+    season: 5,
     endTime: null,
     messageId: null,
     channelId: SEASON_CHANNEL_ID
@@ -101,12 +104,17 @@ let seasonData = {
 // تحميل بيانات الموسم
 if (fs.existsSync(SEASON_FILE)) {
     try {
-        seasonData = {
-            ...seasonData,
-            ...JSON.parse(
-                fs.readFileSync(SEASON_FILE, "utf8")
-            )
-        };
+        const saved = JSON.parse(
+            fs.readFileSync(SEASON_FILE, "utf8")
+        );
+
+        if (saved.season === 5) {
+            seasonData = {
+                ...seasonData,
+                ...saved
+            };
+        }
+
     } catch (error) {
         console.error("Season data error:", error);
     }
@@ -122,31 +130,46 @@ function saveSeason() {
 
 // تصميم العداد
 function createSeasonEmbed() {
+
     const remaining = Math.max(
         0,
         seasonData.endTime - Date.now()
     );
 
-    const hours = Math.floor(remaining / 3600000);
-    const minutes = Math.floor((remaining % 3600000) / 60000);
-    const seconds = Math.floor((remaining % 60000) / 1000);
+    const days = Math.floor(remaining / 86400000);
+
+    const hours = Math.floor(
+        (remaining % 86400000) / 3600000
+    );
+
+    const minutes = Math.floor(
+        (remaining % 3600000) / 60000
+    );
+
+    const seconds = Math.floor(
+        (remaining % 60000) / 1000
+    );
 
     const finished = remaining <= 0;
 
     return new EmbedBuilder()
-        .setColor(finished ? "#FF0000" : "#24105C")
-        .setTitle("🌌 SEASON 6 – GALAXY")
+        .setColor(finished ? "#FF0000" : "#8B1AFF")
+        .setTitle("🦸 SEASON 5 – SUPERHEROES")
         .setDescription(
             finished
-                ? "🏁 **انتهى الموسم السادس!**\n\nشكراً لجميع المشاركين في GALAXY."
-                : `🚀 **THE GALAXY AWAITS!**\n\n` +
-                  `⏳ **الوقت المتبقي لانتهاء الموسم:**\n\n` +
-                  `\`\`\`${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}\`\`\`\n\n` +
-                  `🌌 GALAXY SEASON 6\n` +
-                  `✨ S7 | saadxdq754`
+                ? "🏁 **انتهى الموسم الخامس!**\n\n" +
+                  "🦸 انتهت مغامرة SUPERHEROES.\n\n" +
+                  "✨ شكراً لجميع المشاركين!"
+                :
+                  "🦸 **SUPERHEROES AWAITS!**\n\n" +
+                  "⏳ **الوقت المتبقي لانتهاء الموسم:**\n\n" +
+                  `\`\`\`${days} يوم | ${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}\`\`\`\n\n` +
+                  "🏁 عند الصفر: انتهى الموسم الخامس!\n\n" +
+                  "🦸 SUPERHEROES SEASON 5\n" +
+                  "✨ S7 | saadxdq754"
         )
         .setFooter({
-            text: "S7 SYSTEM • SEASON 6"
+            text: "S7 SYSTEM • SEASON 5"
         });
 }
 
@@ -172,12 +195,16 @@ async function updateSeason() {
         });
 
     } catch (error) {
-        console.error("Season update error:", error.message);
+        console.error(
+            "Season update error:",
+            error.message
+        );
     }
 }
 
 // بدء الموسم
 async function startSeason(message) {
+
     if (!message.member.permissions.has("Administrator")) {
         return message.reply("❌ هذا الأمر للإدارة فقط.");
     }
@@ -190,6 +217,7 @@ async function startSeason(message) {
     }
 
     try {
+
         const channel = await client.channels.fetch(
             SEASON_CHANNEL_ID
         );
@@ -198,7 +226,7 @@ async function startSeason(message) {
             return message.reply("❌ روم العداد غير موجود.");
         }
 
-        seasonData.endTime = Date.now() + 86400000;
+        seasonData.endTime = Date.now() + SEASON_DURATION;
         seasonData.channelId = SEASON_CHANNEL_ID;
 
         const sentMessage = await channel.send({
@@ -210,14 +238,16 @@ async function startSeason(message) {
         saveSeason();
 
         return message.reply(
-            "🌌 تم تشغيل العد التنازلي للموسم السادس!\n⏳ المدة: 24 ساعة."
+            "🦸 تم تشغيل الموسم الخامس SUPERHEROES!\n" +
+            "⏳ مدة الموسم: 4 أيام."
         );
 
     } catch (error) {
+
         console.error("Season start error:", error);
 
         return message.reply(
-            "❌ حدث خطأ أثناء تشغيل العداد. تحقق من صلاحيات البوت وID الروم."
+            "❌ حدث خطأ أثناء تشغيل العداد."
         );
     }
 }
@@ -227,15 +257,15 @@ async function startSeason(message) {
 // ===============================
 
 client.once("ready", async () => {
+
     console.log(`S7 SYSTEM ONLINE: ${client.user.tag}`);
 
-    client.user.setActivity("S7 SYSTEM", {
+    client.user.setActivity("SEASON 5", {
         type: ActivityType.Playing
     });
 
     await updateSeason();
 
-    // تحديث العداد كل 15 ثانية
     setInterval(updateSeason, 15000);
 });
 
@@ -244,6 +274,7 @@ client.once("ready", async () => {
 // ===============================
 
 client.on("messageCreate", async message => {
+
     if (message.author.bot || !message.guild) return;
 
     if (!message.content.startsWith("!")) return;
@@ -257,6 +288,7 @@ client.on("messageCreate", async message => {
 
     // قائمة الأوامر
     if (command === "الاوامر") {
+
         return message.reply(
             "🎵 **S7 SYSTEM**\n\n" +
             "`!تشغيل` تشغيل الموسيقى\n" +
@@ -264,7 +296,7 @@ client.on("messageCreate", async message => {
             "`!الغاء_التكرار` إلغاء التكرار\n" +
             "`!ايقاف` إيقاف الموسيقى\n" +
             "`!مغادرة` مغادرة الروم\n\n" +
-            "🌌 **SEASON 6**\n" +
+            "🦸 **SEASON 5 – SUPERHEROES**\n" +
             "`!بدءالسيزون` تشغيل عداد الموسم"
         );
     }
@@ -276,6 +308,7 @@ client.on("messageCreate", async message => {
 
     // تشغيل الموسيقى
     if (command === "تشغيل") {
+
         const channel = message.member.voice.channel;
 
         if (!channel) {
@@ -287,6 +320,7 @@ client.on("messageCreate", async message => {
         }
 
         try {
+
             if (connection) {
                 connection.destroy();
             }
@@ -309,14 +343,19 @@ client.on("messageCreate", async message => {
             connection.subscribe(player);
 
             player.on(AudioPlayerStatus.Idle, () => {
+
                 isPlaying = false;
 
                 if (loop && connection) {
+
                     setTimeout(() => {
+
                         if (loop && connection && player) {
                             playMusic();
                         }
+
                     }, 500);
+
                 } else {
                     stopFFmpeg();
                 }
@@ -332,6 +371,7 @@ client.on("messageCreate", async message => {
             return message.reply("🎵 بدأ تشغيل المقطع!");
 
         } catch (error) {
+
             console.error(error);
 
             return message.reply(
@@ -342,6 +382,7 @@ client.on("messageCreate", async message => {
 
     // تفعيل التكرار
     if (command === "تكرار") {
+
         if (!player || !isPlaying) {
             return message.reply("❌ شغّل الموسيقى أولاً.");
         }
@@ -357,6 +398,7 @@ client.on("messageCreate", async message => {
 
     // إلغاء التكرار
     if (command === "الغاء_التكرار") {
+
         if (!loop) {
             return message.reply("➡️ التكرار غير مفعّل أصلاً.");
         }
@@ -368,6 +410,7 @@ client.on("messageCreate", async message => {
 
     // إيقاف الموسيقى
     if (command === "ايقاف") {
+
         loop = false;
         isPlaying = false;
 
@@ -380,6 +423,7 @@ client.on("messageCreate", async message => {
 
     // مغادرة الروم
     if (command === "مغادرة") {
+
         loop = false;
         isPlaying = false;
 
@@ -397,6 +441,7 @@ client.on("messageCreate", async message => {
 
         return message.reply("👋 غادرت الروم الصوتي.");
     }
+
 });
 
 // ===============================
