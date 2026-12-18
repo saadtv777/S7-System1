@@ -12,7 +12,7 @@ import {
   VoiceConnectionStatus,
 } from '@discordjs/voice';
 
-const VOICE_CHANNEL_ID = '1583466325899214898';
+const VOICE_CHANNEL_ID = '1581253376379850767';
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
