@@ -173,29 +173,118 @@ client.login(process.env.TOKEN);
 
 // ===== S7 SEASON 6 COUNTDOWN =====
 
+const fs = require("fs");
+const path = require("path");
 const { EmbedBuilder } = require("discord.js");
 
+const SEASON_CHANNEL_ID = "ضع_ايدي_روم_العداد";
+
+const SEASON_FILE = path.join(__dirname, "season.json");
+
+let seasonData = {
+    endTime: null,
+    messageId: null,
+    channelId: SEASON_CHANNEL_ID
+};
+
+if (fs.existsSync(SEASON_FILE)) {
+    try {
+        seasonData = JSON.parse(
+            fs.readFileSync(SEASON_FILE, "utf8")
+        );
+    } catch (error) {
+        console.error("Season data error:", error);
+    }
+}
+
+function saveSeason() {
+    fs.writeFileSync(
+        SEASON_FILE,
+        JSON.stringify(seasonData, null, 2)
+    );
+}
+
+function createSeasonEmbed() {
+    const now = Date.now();
+    const remaining = Math.max(0, seasonData.endTime - now);
+
+    const hours = Math.floor(remaining / 3600000);
+    const minutes = Math.floor((remaining % 3600000) / 60000);
+    const seconds = Math.floor((remaining % 60000) / 1000);
+
+    const finished = remaining <= 0;
+
+    return new EmbedBuilder()
+        .setColor(finished ? "#FF0000" : "#24105C")
+        .setTitle("🌌 SEASON 6 – GALAXY")
+        .setDescription(
+            finished
+                ? "🏁 **انتهى الموسم السادس!**"
+                : `🚀 THE GALAXY AWAITS!\n\n` +
+                  `⏳ **الوقت المتبقي:**\n\n` +
+                  `\`\`\`${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}\`\`\`\n` +
+                  `🌌 GALAXY SEASON 6`
+        )
+        .setFooter({ text: "S7 | saadxdq754" })
+        .setTimestamp();
+}
+
+async function updateSeason() {
+    try {
+        if (!seasonData.endTime || !seasonData.messageId) return;
+
+        const channel = await client.channels.fetch(
+            seasonData.channelId
+        );
+
+        const message = await channel.messages.fetch(
+            seasonData.messageId
+        );
+
+        await message.edit({
+            embeds: [createSeasonEmbed()]
+        });
+
+    } catch (error) {
+        console.error("Season update error:", error.message);
+    }
+}
+
+// تحديث العداد كل 15 ثانية لتجنب حدود Discord
+setInterval(updateSeason, 15000);
+
+// بدء الموسم بأمر !بدءالسيزون
 client.on("messageCreate", async (message) => {
     if (message.author.bot) return;
 
-    if (message.content === "!سيزون") {
+    if (message.content === "!بدءالسيزون") {
+        if (!message.member.permissions.has("Administrator")) return;
 
-        const endTime = Math.floor(Date.now() / 1000) + (24 * 60 * 60);
+        if (seasonData.endTime && seasonData.endTime > Date.now()) {
+            return message.reply("⚠️ الموسم بدأ بالفعل!");
+        }
 
-        const embed = new EmbedBuilder()
-            .setColor("#24105C")
-            .setTitle("🌌 SEASON 6 – GALAXY")
-            .setDescription(
-                `🚀 THE GALAXY AWAITS!\n\n` +
-                `⏳ **الوقت المتبقي لانتهاء الموسم:**\n\n` +
-                `🕒 <t:${endTime}:R>\n\n` +
-                `📅 ينتهي في: <t:${endTime}:F>`
-            )
-            .setFooter({
-                text: "S7 | saadxdq754"
-            })
-            .setTimestamp();
+        seasonData.endTime = Date.now() + 86400000;
+        seasonData.channelId = SEASON_CHANNEL_ID;
 
-        await message.channel.send({ embeds: [embed] });
+        const channel = await client.channels.fetch(
+            SEASON_CHANNEL_ID
+        );
+
+        const sentMessage = await channel.send({
+            embeds: [createSeasonEmbed()]
+        });
+
+        seasonData.messageId = sentMessage.id;
+        saveSeason();
+
+        await message.reply("🌌 تم تشغيل عداد الموسم السادس!");
+    }
+});
+
+// استعادة العداد بعد تشغيل البوت
+client.once("ready", async () => {
+    if (seasonData.endTime && seasonData.messageId) {
+        await updateSeason();
     }
 });
