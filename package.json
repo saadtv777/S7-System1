@@ -1,15 +1,15 @@
 {
-“name”: “s7-system”,
-“version”: “1.0.0”,
-“main”: “index.js”,
-“scripts”: {
-“start”: “node index.js”
-},
-“dependencies”: {
-“discord.js”: “14.19.3”,
-“@octokit/rest”: “^21.1.1”,
-“@discordjs/voice”: “^0.18.0”,
-“opusscript”: “^0.1.1”,
-“ffmpeg-static”: “^5.2.0”
-}
+  "name": "s7-system",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "discord.js": "14.19.3",
+    "@octokit/rest": "^21.1.1",
+    "@discordjs/voice": "^0.18.0",
+    "opusscript": "^0.1.1",
+    "ffmpeg-static": "^5.2.0"
+  }
 }
