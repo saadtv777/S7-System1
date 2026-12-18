@@ -1,12 +1,12 @@
 {
-“name”: “s7-system”,
-“version”: “1.0.0”,
-“description”: “S7 Discord Economy Bot”,
-“main”: “index.js”,
-“scripts”: {
-“start”: “node index.js”
-},
-“dependencies”: {
-“discord.js”: “^14.19.3”
-}
+  "name": "s7-system",
+  "version": "1.0.0",
+  "description": "S7 Discord Bot",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "discord.js": "14.19.3"
+  }
 }
