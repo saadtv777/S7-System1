@@ -2,6 +2,7 @@ const { Client, GatewayIntentBits } = require("discord.js");
 
 const balance = require("./commands/balance");
 const salary = require("./commands/salary");
+const transfer = require("./commands/transfer");
 
 const client = new Client({
     intents: [
@@ -20,15 +21,20 @@ client.on("messageCreate", async (message) => {
 
     try {
         if (message.content === "!رصيدي") {
-            await balance(message);
+            return await balance(message);
         }
 
         if (message.content === "!راتب") {
-            await salary(message);
+            return await salary(message);
         }
+
+        if (message.content.startsWith("!تحويل")) {
+            return await transfer(message);
+        }
+
     } catch (error) {
-        console.error(error);
-        await message.reply("❌ حدث خطأ أثناء تنفيذ الأمر.");
+        console.error("COMMAND ERROR:", error);
+        await message.reply("❌ حدث خطأ في تنفيذ الأمر.");
     }
 });
 
