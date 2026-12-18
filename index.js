@@ -76,7 +76,8 @@ client.on("messageCreate", async message => {
         return message.reply(
             "🎵 **S7 SYSTEM**\n\n" +
             "`!تشغيل` تشغيل الموسيقى\n" +
-            "`!تكرار` تشغيل أو إيقاف التكرار\n" +
+            "`!تكرار` تشغيل التكرار\n" +
+            "`!الغاء_التكرار` إلغاء التكرار\n" +
             "`!ايقاف` إيقاف الموسيقى\n" +
             "`!مغادرة` مغادرة الروم"
         );
@@ -133,12 +134,18 @@ client.on("messageCreate", async message => {
         if (!player || !isPlaying) {
             return message.reply("❌ شغّل الموسيقى أولاً.");
         }
-        loop = !loop;
-        return message.reply(
-            loop
-                ? "🔁 تم تفعيل التكرار المستمر."
-                : "➡️ تم إيقاف التكرار."
-        );
+        if (loop) {
+            return message.reply("🔁 التكرار مفعّل بالفعل.");
+        }
+        loop = true;
+        return message.reply("🔁 تم تفعيل التكرار المستمر.");
+    }
+    if (command === "الغاء_التكرار") {
+        if (!loop) {
+            return message.reply("➡️ التكرار غير مفعّل أصلاً.");
+        }
+        loop = false;
+        return message.reply("✅ تم إلغاء التكرار بنجاح!");
     }
     if (command === "ايقاف") {
         loop = false;
