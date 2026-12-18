@@ -1,4 +1,4 @@
-// ===== S7 TOP SYSTEM =====
+// ===== S7 TOP SYSTEM FIXED =====
 
 const topFs = require("fs");
 const topPath = require("path");
@@ -12,16 +12,18 @@ let topData = {
 };
 
 // تحميل البيانات
-if (topFs.existsSync(topFile)) {
-    try {
-        const saved = JSON.parse(topFs.readFileSync(topFile, "utf8"));
+try {
+    if (topFs.existsSync(topFile)) {
+        const saved = JSON.parse(
+            topFs.readFileSync(topFile, "utf8")
+        );
 
         topData.messages = saved.messages || {};
         topData.voice = saved.voice || {};
         topData.sessions = {};
-    } catch (err) {
-        console.error("TOP LOAD ERROR:", err);
     }
+} catch (error) {
+    console.error("S7 TOP LOAD ERROR:", error);
 }
 
 // حفظ البيانات
@@ -31,12 +33,12 @@ function saveTop() {
             topFile,
             JSON.stringify(topData, null, 2)
         );
-    } catch (err) {
-        console.error("TOP SAVE ERROR:", err);
+    } catch (error) {
+        console.error("S7 TOP SAVE ERROR:", error);
     }
 }
 
-// حساب الرسائل والأوامر
+// حساب الرسائل
 client.on("messageCreate", message => {
     if (!message.guild || message.author.bot) return;
 
@@ -45,38 +47,10 @@ client.on("messageCreate", message => {
     topData.messages[id] =
         (topData.messages[id] || 0) + 1;
 
-    if (message.content === "!توب_كتابي") {
-        const result = Object.entries(topData.messages)
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 5)
-            .map(([user, count], i) =>
-                `${i + 1}. <@${user}> — ${count} رسالة`
-            );
-
-        return message.reply(
-            "🏆 **S7 TOP TEXT**\n\n" +
-            (result.join("\n") || "لا توجد بيانات.")
-        );
-    }
-
-    if (message.content === "!توب_صوتي") {
-        const result = Object.entries(topData.voice)
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 5)
-            .map(([user, time], i) =>
-                `${i + 1}. <@${user}> — ${Math.floor(time / 60000)} دقيقة`
-            );
-
-        return message.reply(
-            "🎙️ **S7 TOP VOICE**\n\n" +
-            (result.join("\n") || "لا توجد بيانات.")
-        );
-    }
-
     saveTop();
 });
 
-// حساب الوقت الصوتي
+// حساب الصوت
 client.on("voiceStateUpdate", (oldState, newState) => {
     const member = newState.member || oldState.member;
 
@@ -84,11 +58,16 @@ client.on("voiceStateUpdate", (oldState, newState) => {
 
     const id = member.id;
 
-    if (!oldState.channelId && newState.channelId) {
+    const wasConnected = !!oldState.channelId;
+    const isConnected = !!newState.channelId;
+
+    // دخول الصوت
+    if (!wasConnected && isConnected) {
         topData.sessions[id] = Date.now();
     }
 
-    if (oldState.channelId && !newState.channelId) {
+    // خروج الصوت
+    if (wasConnected && !isConnected) {
         const start = topData.sessions[id];
 
         if (start) {
@@ -97,10 +76,74 @@ client.on("voiceStateUpdate", (oldState, newState) => {
                 (Date.now() - start);
 
             delete topData.sessions[id];
-            saveTop();
         }
+    }
+
+    // انتقال بين الرومات
+    saveTop();
+});
+
+// حساب الوقت الحالي للجلسات المفتوحة
+function getVoiceTime(id) {
+    let total = topData.voice[id] || 0;
+
+    const start = topData.sessions[id];
+
+    if (start) {
+        total += Date.now() - start;
+    }
+
+    return total;
+}
+
+// ترتيب النتائج
+function getTopList(data, format) {
+    return Object.entries(data)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([id, value], index) =>
+            `**${index + 1}.** <@${id}> — ${format(value)}`
+        )
+        .join("\n") || "لا توجد بيانات بعد.";
+}
+
+// أوامر التوب
+client.on("messageCreate", async message => {
+    if (!message.guild || message.author.bot) return;
+
+    if (message.content === "!توب_كتابي") {
+        return message.reply(
+            "🏆 **S7 TOP TEXT**\n\n" +
+            getTopList(
+                topData.messages,
+                value => `${value} رسالة`
+            )
+        );
+    }
+
+    if (message.content === "!توب_صوتي") {
+        const users = new Set([
+            ...Object.keys(topData.voice),
+            ...Object.keys(topData.sessions)
+        ]);
+
+        const voiceData = {};
+
+        for (const id of users) {
+            voiceData[id] = getVoiceTime(id);
+        }
+
+        return message.reply(
+            "🎙️ **S7 TOP VOICE**\n\n" +
+            getTopList(
+                voiceData,
+                value => `${Math.floor(value / 60000)} دقيقة`
+            )
+        );
     }
 });
 
 // حفظ تلقائي
 setInterval(saveTop, 60000);
+
+console.log("S7 TOP SYSTEM LOADED");
