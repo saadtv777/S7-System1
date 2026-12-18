@@ -1,6 +1,7 @@
 const { Client, GatewayIntentBits } = require("discord.js");
 
 const balance = require("./commands/balance");
+const salary = require("./commands/salary");
 
 const client = new Client({
     intents: [
@@ -17,8 +18,17 @@ client.once("ready", () => {
 client.on("messageCreate", async (message) => {
     if (message.author.bot) return;
 
-    if (message.content === "!رصيدي") {
-        await balance(message);
+    try {
+        if (message.content === "!رصيدي") {
+            await balance(message);
+        }
+
+        if (message.content === "!راتب") {
+            await salary(message);
+        }
+    } catch (error) {
+        console.error(error);
+        await message.reply("❌ حدث خطأ أثناء تنفيذ الأمر.");
     }
 });
 
