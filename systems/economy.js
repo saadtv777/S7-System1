@@ -5,11 +5,30 @@ const { updateDatabase } = require("../github");
 const dbPath = path.join(__dirname, "../database/database.json");
 
 function loadDB() {
-    return JSON.parse(fs.readFileSync(dbPath, "utf8"));
+    try {
+        return JSON.parse(fs.readFileSync(dbPath, "utf8"));
+    } catch (error) {
+        return {
+            users: {},
+            transactions: {},
+            loans: {},
+            settings: {
+                currency: "SAAD COINS",
+                salary: 2000,
+                tax: 1.5,
+                minimumTransfer: 5,
+                minimumLoan: 1000
+            }
+        };
+    }
 }
 
 async function saveDB(data) {
-    fs.writeFileSync(dbPath, JSON.stringify(data, null, 2));
+    await fs.promises.writeFile(
+        dbPath,
+        JSON.stringify(data, null, 2)
+    );
+
     await updateDatabase(data);
 }
 
