@@ -1,7 +1,6 @@
 {
   "name": "s7-system",
   "version": "1.0.0",
-  "description": "S7 Discord Music Bot",
   "main": "index.js",
   "scripts": {
     "start": "node index.js"
