@@ -170,3 +170,32 @@ client.on("messageCreate", async message => {
     }
 });
 client.login(process.env.TOKEN);
+
+// ===== S7 SEASON 6 COUNTDOWN =====
+
+const { EmbedBuilder } = require("discord.js");
+
+client.on("messageCreate", async (message) => {
+    if (message.author.bot) return;
+
+    if (message.content === "!سيزون") {
+
+        const endTime = Math.floor(Date.now() / 1000) + (24 * 60 * 60);
+
+        const embed = new EmbedBuilder()
+            .setColor("#24105C")
+            .setTitle("🌌 SEASON 6 – GALAXY")
+            .setDescription(
+                `🚀 THE GALAXY AWAITS!\n\n` +
+                `⏳ **الوقت المتبقي لانتهاء الموسم:**\n\n` +
+                `🕒 <t:${endTime}:R>\n\n` +
+                `📅 ينتهي في: <t:${endTime}:F>`
+            )
+            .setFooter({
+                text: "S7 | saadxdq754"
+            })
+            .setTimestamp();
+
+        await message.channel.send({ embeds: [embed] });
+    }
+});
