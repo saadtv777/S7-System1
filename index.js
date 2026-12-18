@@ -41,3 +41,12 @@ client.on("messageCreate", async (message) => {
 client.login(process.env.DISCORD_TOKEN);
 
 const music = require("./commands/music");
+
+if (
+    message.content.startsWith("!شغل") ||
+    message.content === "!تخطي" ||
+    message.content === "!ايقاف" ||
+    message.content === "!قائمة"
+) {
+    return await music(message);
+}
