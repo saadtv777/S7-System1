@@ -1,139 +1,106 @@
 // ===== S7 TOP SYSTEM =====
 
-const fs = require(“fs”);
-const path = require(“path”);
+const topFs = require("fs");
+const topPath = require("path");
 
-const activityFile = path.join(__dirname, “activity.json”);
+const topFile = topPath.join(__dirname, "activity.json");
 
-let activity = {
-voice: {},
-messages: {},
-sessions: {}
+let topData = {
+    messages: {},
+    voice: {},
+    sessions: {}
 };
 
 // تحميل البيانات
-if (fs.existsSync(activityFile)) {
-try {
-const saved = JSON.parse(fs.readFileSync(activityFile, “utf8”));
+if (topFs.existsSync(topFile)) {
+    try {
+        const saved = JSON.parse(topFs.readFileSync(topFile, "utf8"));
 
-    activity.voice = saved.voice || {};
-    activity.messages = saved.messages || {};
-    activity.sessions = saved.sessions || {};
-} catch (error) {
-    console.error("S7 TOP DATA ERROR:", error);
-}
-
-}
-
-// حفظ البيانات
-function saveActivity() {
-try {
-fs.writeFileSync(
-activityFile,
-JSON.stringify(activity, null, 2)
-);
-} catch (error) {
-console.error(“S7 TOP SAVE ERROR:”, error);
-}
-}
-
-// تنسيق الوقت
-function formatTime(ms) {
-const totalMinutes = Math.floor(ms / 60000);
-const hours = Math.floor(totalMinutes / 60);
-const minutes = totalMinutes % 60;
-
-return `${hours} ساعة و ${minutes} دقيقة`;
-
-}
-
-// ===== TOP كتابي =====
-
-client.on(“messageCreate”, message => {
-if (message.author.bot || !message.guild) return;
-
-const id = message.author.id;
-activity.messages[id] =
-    (activity.messages[id] || 0) + 1;
-saveActivity();
-
-});
-
-// ===== TOP صوتي =====
-
-client.on(“voiceStateUpdate”, (oldState, newState) => {
-const member = newState.member || oldState.member;
-
-if (!member || member.user.bot) return;
-const id = member.id;
-// دخول الروم
-if (!oldState.channelId && newState.channelId) {
-    activity.sessions[id] = Date.now();
-    saveActivity();
-}
-// الخروج من الروم
-if (oldState.channelId && !newState.channelId) {
-    const joinedAt = activity.sessions[id];
-    if (joinedAt) {
-        const duration = Date.now() - joinedAt;
-        activity.voice[id] =
-            (activity.voice[id] || 0) + duration;
-        delete activity.sessions[id];
-        saveActivity();
+        topData.messages = saved.messages || {};
+        topData.voice = saved.voice || {};
+        topData.sessions = {};
+    } catch (err) {
+        console.error("TOP LOAD ERROR:", err);
     }
 }
 
+// حفظ البيانات
+function saveTop() {
+    try {
+        topFs.writeFileSync(
+            topFile,
+            JSON.stringify(topData, null, 2)
+        );
+    } catch (err) {
+        console.error("TOP SAVE ERROR:", err);
+    }
+}
+
+// حساب الرسائل والأوامر
+client.on("messageCreate", message => {
+    if (!message.guild || message.author.bot) return;
+
+    const id = message.author.id;
+
+    topData.messages[id] =
+        (topData.messages[id] || 0) + 1;
+
+    if (message.content === "!توب_كتابي") {
+        const result = Object.entries(topData.messages)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5)
+            .map(([user, count], i) =>
+                `${i + 1}. <@${user}> — ${count} رسالة`
+            );
+
+        return message.reply(
+            "🏆 **S7 TOP TEXT**\n\n" +
+            (result.join("\n") || "لا توجد بيانات.")
+        );
+    }
+
+    if (message.content === "!توب_صوتي") {
+        const result = Object.entries(topData.voice)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5)
+            .map(([user, time], i) =>
+                `${i + 1}. <@${user}> — ${Math.floor(time / 60000)} دقيقة`
+            );
+
+        return message.reply(
+            "🎙️ **S7 TOP VOICE**\n\n" +
+            (result.join("\n") || "لا توجد بيانات.")
+        );
+    }
+
+    saveTop();
 });
 
-// حفظ كل دقيقة
-setInterval(saveActivity, 60000);
+// حساب الوقت الصوتي
+client.on("voiceStateUpdate", (oldState, newState) => {
+    const member = newState.member || oldState.member;
 
-// ===== ترتيب TOP =====
+    if (!member || member.user.bot) return;
 
-function getTop(data, format) {
-const entries = Object.entries(data)
-.sort((a, b) => b[1] - a[1])
-.slice(0, 5);
+    const id = member.id;
 
-if (!entries.length) return "لا توجد بيانات بعد.";
-return entries.map(([id, value], index) => {
-    return `**${index + 1}.** <@${id}> — ${format(value)}`;
-}).join("\n");
+    if (!oldState.channelId && newState.channelId) {
+        topData.sessions[id] = Date.now();
+    }
 
-}
+    if (oldState.channelId && !newState.channelId) {
+        const start = topData.sessions[id];
 
-// ===== أوامر TOP =====
+        if (start) {
+            topData.voice[id] =
+                (topData.voice[id] || 0) +
+                (Date.now() - start);
 
-client.on(“messageCreate”, async message => {
-if (message.author.bot || !message.guild) return;
-
-if (message.content === "!توب_كتابي") {
-    const result = getTop(
-        activity.messages,
-        value => `${value} رسالة`
-    );
-    return message.reply({
-        embeds: [{
-            color: 0x3498DB,
-            title: "🏆 S7 TOP TEXT",
-            description: result,
-            footer: { text: "S7 SYSTEM" }
-        }]
-    });
-}
-if (message.content === "!توب_صوتي") {
-    const result = getTop(
-        activity.voice,
-        formatTime
-    );
-    return message.reply({
-        embeds: [{
-            color: 0x9B59B6,
-            title: "🎙️ S7 TOP VOICE",
-            description: result,
-            footer: { text: "S7 SYSTEM" }
-        }]
-    });
-}
-
+            delete topData.sessions[id];
+            saveTop();
+        }
+    }
 });
+
+// حفظ تلقائي
+setInterval(saveTop, 60000);
