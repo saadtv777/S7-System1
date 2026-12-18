@@ -1,14 +1,12 @@
 {
-  "name": "my-bot",
-  "version": "1.0.0",
-  "type": "module",
-  "main": "src/index.js",
-  "scripts": { "start": "node src/index.js" },
-  "dependencies": {
-    "discord.js": "^14.16.0",
-    "@discordjs/voice": "^0.18.0",
-    "tweetnacl": "^1.0.3",
-    "ffmpeg-static": "^5.2.0",
-    "opusscript": "^0.1.1"
-  }
+“name”: “s7-system”,
+“version”: “1.0.0”,
+“description”: “S7 Discord Economy Bot”,
+“main”: “index.js”,
+“scripts”: {
+“start”: “node index.js”
+},
+“dependencies”: {
+“discord.js”: “^14.19.3”
+}
 }
