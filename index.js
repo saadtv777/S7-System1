@@ -30,145 +30,159 @@ const client = new Client({
     ]
 });
 
-const PREFIX = "!";
+let connection = null;
+let player = null;
+let ffmpegProcess = null;
+let loop = false;
+let audioPath = path.join(__dirname, "audio.m4a");
 
-let connection;
-let player;
-let ffmpegProcess;
+function playMusic() {
+    if (!player || !fs.existsSync(audioPath)) return;
+
+    if (ffmpegProcess) {
+        ffmpegProcess.kill();
+    }
+
+    ffmpegProcess = spawn(ffmpeg, [
+        "-re",
+        "-i", audioPath,
+        "-f", "s16le",
+        "-ar", "48000",
+        "-ac", "2",
+        "pipe:1"
+    ]);
+
+    const resource = createAudioResource(
+        ffmpegProcess.stdout,
+        { inputType: StreamType.Raw }
+    );
+
+    player.play(resource);
+
+    ffmpegProcess.on("error", console.error);
+}
 
 client.once("ready", () => {
-    console.log("S7 SYSTEM ONLINE!");
-    console.log(client.user.tag);
+    console.log(`S7 SYSTEM ONLINE: ${client.user.tag}`);
 
     client.user.setActivity("S7 SYSTEM", {
         type: ActivityType.Playing
     });
 });
 
-client.on("messageCreate", async (message) => {
-    try {
-        if (message.author.bot) return;
-        if (!message.guild) return;
-        if (!message.content.startsWith(PREFIX)) return;
+client.on("messageCreate", async message => {
+    if (message.author.bot || !message.guild) return;
+    if (!message.content.startsWith("!")) return;
 
-        const args = message.content.slice(1).trim().split(/\s+/);
-        const command = args.shift().toLowerCase();
+    const args = message.content.slice(1).trim().split(/\s+/);
+    const command = args.shift().toLowerCase();
 
-        console.log("Command received:", command);
+    if (command === "الاوامر") {
+        return message.reply(
+            "🎵 **S7 SYSTEM MUSIC**\n\n" +
+            "`!تشغيل` تشغيل الموسيقى\n" +
+            "`!تكرار` تشغيل أو إيقاف التكرار\n" +
+            "`!ايقاف` إيقاف الموسيقى\n" +
+            "`!مغادرة` مغادرة الروم"
+        );
+    }
 
-        if (command === "الاوامر") {
-            return message.reply(
-                "🎵 **S7 SYSTEM**\n\n" +
-                "`!تشغيل` تشغيل الصوت\n" +
-                "`!ايقاف` إيقاف الصوت\n" +
-                "`!مغادرة` مغادرة الروم\n" +
-                "`!الاوامر` قائمة الأوامر"
-            );
+    if (command === "تشغيل") {
+        const channel = message.member.voice.channel;
+
+        if (!channel) {
+            return message.reply("❌ ادخل روم صوتي أولاً.");
         }
 
-        if (command === "تشغيل") {
-            const channel = message.member.voice.channel;
-
-            if (!channel) {
-                return message.reply("❌ ادخل روم صوتي أولاً.");
-            }
-
-            const audioPath = path.join(__dirname, "audio.m4a");
-
-            if (!fs.existsSync(audioPath)) {
-                return message.reply("❌ لم أجد ملف audio.m4a");
-            }
-
-            if (!ffmpeg) {
-                return message.reply("❌ FFmpeg غير متوفر.");
-            }
-
-            if (!connection || connection.state.status === VoiceConnectionStatus.Destroyed) {
-                connection = joinVoiceChannel({
-                    channelId: channel.id,
-                    guildId: message.guild.id,
-                    adapterCreator: message.guild.voiceAdapterCreator,
-                    selfDeaf: true
-                });
-
-                connection.on("error", console.error);
-
-                await entersState(
-                    connection,
-                    VoiceConnectionStatus.Ready,
-                    30000
-                );
-            }
-
-            if (!player) {
-                player = createAudioPlayer();
-                connection.subscribe(player);
-            }
-
-            if (ffmpegProcess) {
-                ffmpegProcess.kill();
-            }
-
-            ffmpegProcess = spawn(ffmpeg, [
-                "-i", audioPath,
-                "-f", "s16le",
-                "-ar", "48000",
-                "-ac", "2",
-                "pipe:1"
-            ]);
-
-            ffmpegProcess.on("error", console.error);
-
-            const resource = createAudioResource(
-                ffmpegProcess.stdout,
-                { inputType: StreamType.Raw }
-            );
-
-            player.play(resource);
-
-            return message.reply("🎵 جاري تشغيل المقطع!");
+        if (!fs.existsSync(audioPath)) {
+            return message.reply("❌ ملف audio.m4a غير موجود.");
         }
 
-        if (command === "ايقاف") {
-            if (!player) {
-                return message.reply("❌ لا يوجد صوت يعمل.");
-            }
-
-            player.stop();
-
-            if (ffmpegProcess) {
-                ffmpegProcess.kill();
-                ffmpegProcess = null;
-            }
-
-            return message.reply("⏹️ تم إيقاف الصوت.");
+        if (!ffmpeg) {
+            return message.reply("❌ FFmpeg غير متوفر.");
         }
 
-        if (command === "مغادرة") {
-            if (ffmpegProcess) {
-                ffmpegProcess.kill();
-                ffmpegProcess = null;
-            }
-
-            if (player) {
-                player.stop();
-                player = null;
-            }
-
+        try {
             if (connection) {
                 connection.destroy();
-                connection = null;
             }
 
-            return message.reply("👋 غادرت الروم الصوتي.");
+            connection = joinVoiceChannel({
+                channelId: channel.id,
+                guildId: message.guild.id,
+                adapterCreator: message.guild.voiceAdapterCreator,
+                selfDeaf: true
+            });
+
+            await entersState(
+                connection,
+                VoiceConnectionStatus.Ready,
+                30000
+            );
+
+            player = createAudioPlayer();
+            connection.subscribe(player);
+
+            playMusic();
+
+            return message.reply("🎵 بدأ تشغيل المقطع!");
+        } catch (error) {
+            console.error(error);
+            return message.reply("❌ تعذر تشغيل الموسيقى.");
+        }
+    }
+
+    if (command === "تكرار") {
+        loop = !loop;
+
+        return message.reply(
+            loop
+                ? "🔁 تم تفعيل تكرار الموسيقى."
+                : "➡️ تم إيقاف تكرار الموسيقى."
+        );
+    }
+
+    if (command === "ايقاف") {
+        loop = false;
+
+        if (player) player.stop();
+
+        if (ffmpegProcess) {
+            ffmpegProcess.kill();
+            ffmpegProcess = null;
         }
 
-    } catch (error) {
-        console.error("COMMAND ERROR:", error);
-        message.reply("❌ حدث خطأ، راجع سجل التشغيل.");
+        return message.reply("⏹️ تم إيقاف الموسيقى.");
+    }
+
+    if (command === "مغادرة") {
+        loop = false;
+
+        if (player) {
+            player.stop();
+            player = null;
+        }
+
+        if (ffmpegProcess) {
+            ffmpegProcess.kill();
+            ffmpegProcess = null;
+        }
+
+        if (connection) {
+            connection.destroy();
+            connection = null;
+        }
+
+        return message.reply("👋 غادرت الروم الصوتي.");
     }
 });
 
-client.on("error", console.error);
+if (player) {
+    player.on(AudioPlayerStatus.Idle, () => {
+        if (loop) {
+            playMusic();
+        }
+    });
+}
 
 client.login(process.env.TOKEN);
