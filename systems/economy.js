@@ -1,26 +1,35 @@
 const fs = require("fs");
 const path = require("path");
-const { updateDatabase } = require("../github");
 
 const dbPath = path.join(__dirname, "../database/database.json");
 
-function loadDB() {
-    try {
-        return JSON.parse(fs.readFileSync(dbPath, "utf8"));
-    } catch (error) {
-        return {
-            users: {},
-            transactions: {},
-            loans: {},
-            settings: {
-                currency: "SAAD COINS",
-                salary: 2000,
-                tax: 1.5,
-                minimumTransfer: 5,
-                minimumLoan: 1000
-            }
-        };
+const defaultDB = {
+    users: {},
+    transactions: {},
+    loans: {},
+    settings: {
+        currency: "SAAD COINS",
+        salary: 2000,
+        tax: 1.5,
+        minimumTransfer: 5,
+        minimumLoan: 1000
     }
+};
+
+function loadDB() {
+    if (!fs.existsSync(dbPath)) {
+        fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+        fs.writeFileSync(dbPath, JSON.stringify(defaultDB, null, 2));
+    }
+
+    const data = JSON.parse(fs.readFileSync(dbPath, "utf8"));
+
+    data.users ||= {};
+    data.transactions ||= {};
+    data.loans ||= {};
+    data.settings ||= defaultDB.settings;
+
+    return data;
 }
 
 async function saveDB(data) {
@@ -29,7 +38,12 @@ async function saveDB(data) {
         JSON.stringify(data, null, 2)
     );
 
-    await updateDatabase(data);
+    try {
+        const { updateDatabase } = require("../github");
+        await updateDatabase(data);
+    } catch (error) {
+        console.error("GitHub Sync Error:", error.message);
+    }
 }
 
 function getBalance(userId) {
@@ -38,6 +52,10 @@ function getBalance(userId) {
 }
 
 async function addMoney(userId, amount) {
+    if (!Number.isSafeInteger(amount)) {
+        throw new Error("Invalid amount");
+    }
+
     const db = loadDB();
 
     if (!db.users[userId]) {
