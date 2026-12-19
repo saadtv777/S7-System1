@@ -1,12 +1,8 @@
 require("dotenv").config();
 
-console.log("S7 SYSTEM STARTING...");
-
 const {
     Client,
-    GatewayIntentBits,
-    ActivityType,
-    EmbedBuilder
+    GatewayIntentBits
 } = require("discord.js");
 
 const {
@@ -15,18 +11,10 @@ const {
     createAudioResource,
     AudioPlayerStatus,
     VoiceConnectionStatus,
-    StreamType,
     entersState
 } = require("@discordjs/voice");
 
-const ffmpeg = require("ffmpeg-static");
-const { spawn } = require("child_process");
-const path = require("path");
-const fs = require("fs");
-
-// ===============================
-// S7 SYSTEM CLIENT
-// ===============================
+const play = require("play-dl");
 
 const client = new Client({
     intents: [
@@ -37,415 +25,150 @@ const client = new Client({
     ]
 });
 
-// ===============================
-// MUSIC SYSTEM
-// ===============================
+const prefix = "!";
 
-let connection = null;
-let player = null;
-let ffmpegProcess = null;
-let loop = false;
-let isPlaying = false;
+const queues = new Map();
 
-const audioPath = path.join(__dirname, "audio.m4a");
+client.once("ready", () => {
+    console.log(`S7 Music Online: ${client.user.tag}`);
+});
 
-function stopFFmpeg() {
-    if (ffmpegProcess) {
-        ffmpegProcess.kill();
-        ffmpegProcess = null;
-    }
-}
+async function playSong(guildId) {
+    const queue = queues.get(guildId);
+    if (!queue) return;
 
-function playMusic() {
-    if (!player || !fs.existsSync(audioPath) || !ffmpeg) {
-        console.error("Audio file or FFmpeg missing");
+    if (queue.songs.length === 0) {
+        queue.player.stop();
+        queue.connection.destroy();
+        queues.delete(guildId);
         return;
     }
 
-    stopFFmpeg();
-
-    ffmpegProcess = spawn(ffmpeg, [
-        "-re",
-        "-i", audioPath,
-        "-f", "s16le",
-        "-ar", "48000",
-        "-ac", "2",
-        "pipe:1"
-    ]);
-
-    ffmpegProcess.on("error", error => {
-        console.error("FFmpeg error:", error);
-    });
-
-    const resource = createAudioResource(
-        ffmpegProcess.stdout,
-        { inputType: StreamType.Raw }
-    );
-
-    player.play(resource);
-    isPlaying = true;
-}
-
-// ===============================
-// SEASON 5 COUNTDOWN SYSTEM
-// ===============================
-
-const SEASON_CHANNEL_ID = "1581253376379850763";
-
-const SEASON_FILE = path.join(__dirname, "season.json");
-
-const SEASON_DURATION = 4 * 24 * 60 * 60 * 1000;
-
-let seasonData = {
-    season: 5,
-    endTime: null,
-    messageId: null,
-    channelId: SEASON_CHANNEL_ID
-};
-
-// تحميل بيانات الموسم
-if (fs.existsSync(SEASON_FILE)) {
-    try {
-        const saved = JSON.parse(
-            fs.readFileSync(SEASON_FILE, "utf8")
-        );
-
-        if (saved.season === 5) {
-            seasonData = {
-                ...seasonData,
-                ...saved
-            };
-        }
-
-    } catch (error) {
-        console.error("Season data error:", error);
-    }
-}
-
-// حفظ البيانات
-function saveSeason() {
-    fs.writeFileSync(
-        SEASON_FILE,
-        JSON.stringify(seasonData, null, 2)
-    );
-}
-
-// تصميم العداد
-function createSeasonEmbed() {
-
-    const remaining = Math.max(
-        0,
-        seasonData.endTime - Date.now()
-    );
-
-    const days = Math.floor(remaining / 86400000);
-
-    const hours = Math.floor(
-        (remaining % 86400000) / 3600000
-    );
-
-    const minutes = Math.floor(
-        (remaining % 3600000) / 60000
-    );
-
-    const seconds = Math.floor(
-        (remaining % 60000) / 1000
-    );
-
-    const finished = remaining <= 0;
-
-    return new EmbedBuilder()
-        .setColor(finished ? "#FF0000" : "#8B1AFF")
-        .setTitle("🦸 SEASON 5")
-        .setDescription(
-            finished
-                ? "🏁 **انتهى الموسم الخامس!**\n\n" +
-                  "✨ شكراً لجميع المشاركين!"
-                :
-                  "⏳ **العد التنازلي:**\n\n" +
-                  `\`\`\`${days} يوم | ${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}\`\`\`\n\n` +
-                  "🏁 عند الصفر: انتهى الموسم الخامس!\n\n" +
-                  "✨ S7 | saadxdq754"
-        )
-        .setFooter({
-            text: "S7 SYSTEM • SEASON 5"
-        });
-}
-
-// تحديث نفس الرسالة
-async function updateSeason() {
-    try {
-        if (!seasonData.endTime || !seasonData.messageId) {
-            return;
-        }
-
-        const channel = await client.channels.fetch(
-            seasonData.channelId
-        );
-
-        if (!channel || !channel.isTextBased()) return;
-
-        const msg = await channel.messages.fetch(
-            seasonData.messageId
-        );
-
-        await msg.edit({
-            embeds: [createSeasonEmbed()]
-        });
-
-    } catch (error) {
-        console.error(
-            "Season update error:",
-            error.message
-        );
-    }
-}
-
-// بدء الموسم
-async function startSeason(message) {
-
-    if (!message.member.permissions.has("Administrator")) {
-        return message.reply("❌ هذا الأمر للإدارة فقط.");
-    }
-
-    if (
-        seasonData.endTime &&
-        seasonData.endTime > Date.now()
-    ) {
-        return message.reply("⚠️ الموسم بدأ بالفعل!");
-    }
+    const song = queue.songs[0];
 
     try {
+        const stream = await play.stream(song.url);
 
-        const channel = await client.channels.fetch(
-            SEASON_CHANNEL_ID
-        );
-
-        if (!channel || !channel.isTextBased()) {
-            return message.reply("❌ روم العداد غير موجود.");
-        }
-
-        seasonData.endTime = Date.now() + SEASON_DURATION;
-        seasonData.channelId = SEASON_CHANNEL_ID;
-
-        const sentMessage = await channel.send({
-            embeds: [createSeasonEmbed()]
+        const resource = createAudioResource(stream.stream, {
+            inputType: stream.type
         });
 
-        seasonData.messageId = sentMessage.id;
+        queue.player.play(resource);
 
-        saveSeason();
-
-        return message.reply(
-            "🦸 تم تشغيل الموسم الخامس!\n" +
-            "⏳ مدة الموسم: 4 أيام."
-        );
-
+        console.log(`Playing: ${song.url}`);
     } catch (error) {
-
-        console.error("Season start error:", error);
-
-        return message.reply(
-            "❌ حدث خطأ أثناء تشغيل العداد."
-        );
+        console.error(error);
+        queue.songs.shift();
+        playSong(guildId);
     }
 }
-
-// ===============================
-// BOT READY
-// ===============================
-
-client.once("ready", async () => {
-
-    console.log(`S7 SYSTEM ONLINE: ${client.user.tag}`);
-
-    client.user.setActivity("SEASON 5", {
-        type: ActivityType.Playing
-    });
-
-    await updateSeason();
-
-    setInterval(updateSeason, 15000);
-
-});
-
-// ===============================
-// COMMANDS
-// ===============================
 
 client.on("messageCreate", async message => {
+    if (!message.guild || message.author.bot) return;
+    if (!message.content.startsWith(prefix)) return;
 
-    if (message.author.bot || !message.guild) return;
-
-    if (!message.content.startsWith("!")) return;
-
-    const args = message.content
-        .slice(1)
-        .trim()
-        .split(/\s+/);
-
+    const args = message.content.slice(1).trim().split(/ +/);
     const command = args.shift().toLowerCase();
 
-    // قائمة الأوامر
-    if (command === "الاوامر") {
+    if (command === "play") {
+        const url = args[0];
 
-        return message.reply(
-            "🎵 **S7 SYSTEM**\n\n" +
-            "`!تشغيل` تشغيل الموسيقى\n" +
-            "`!تكرار` تشغيل التكرار\n" +
-            "`!الغاء_التكرار` إلغاء التكرار\n" +
-            "`!ايقاف` إيقاف الموسيقى\n" +
-            "`!مغادرة` مغادرة الروم\n\n" +
-            "🦸 **SEASON 5**\n" +
-            "`!بدءالسيزون` تشغيل عداد الموسم"
-        );
-    }
+        if (!url || !play.yt_validate(url)) {
+            return message.reply("❌ أرسل رابط YouTube صحيح.");
+        }
 
-    // بدء عداد الموسم
-    if (command === "بدءالسيزون") {
-        return startSeason(message);
-    }
+        const voice = message.member.voice.channel;
 
-    // تشغيل الموسيقى
-    if (command === "تشغيل") {
-
-        const channel = message.member.voice.channel;
-
-        if (!channel) {
+        if (!voice) {
             return message.reply("❌ ادخل روم صوتي أولاً.");
         }
 
-        if (!fs.existsSync(audioPath)) {
-            return message.reply("❌ ملف audio.m4a غير موجود.");
-        }
+        let queue = queues.get(message.guild.id);
 
-        try {
-
-            if (connection) {
-                connection.destroy();
-            }
-
-            connection = joinVoiceChannel({
-                channelId: channel.id,
+        if (!queue) {
+            const connection = joinVoiceChannel({
+                channelId: voice.id,
                 guildId: message.guild.id,
                 adapterCreator: message.guild.voiceAdapterCreator,
                 selfDeaf: true
             });
 
-            await entersState(
-                connection,
-                VoiceConnectionStatus.Ready,
-                30000
-            );
-
-            player = createAudioPlayer();
+            const player = createAudioPlayer();
 
             connection.subscribe(player);
 
+            queue = {
+                connection,
+                player,
+                songs: [],
+                loop: false
+            };
+
+            queues.set(message.guild.id, queue);
+
             player.on(AudioPlayerStatus.Idle, () => {
-
-                isPlaying = false;
-
-                if (loop && connection) {
-
-                    setTimeout(() => {
-
-                        if (loop && connection && player) {
-                            playMusic();
-                        }
-
-                    }, 500);
-
+                if (queue.loop && queue.songs.length) {
+                    playSong(message.guild.id);
                 } else {
-                    stopFFmpeg();
+                    queue.songs.shift();
+                    playSong(message.guild.id);
                 }
             });
 
-            player.on("error", error => {
-                console.error("Player error:", error);
-                stopFFmpeg();
+            connection.on(VoiceConnectionStatus.Disconnected, () => {
+                queues.delete(message.guild.id);
             });
 
-            playMusic();
-
-            return message.reply("🎵 بدأ تشغيل المقطع!");
-
-        } catch (error) {
-
-            console.error(error);
-
-            return message.reply(
-                "❌ حدث خطأ أثناء التشغيل."
+            await entersState(
+                connection,
+                VoiceConnectionStatus.Ready,
+                20_000
             );
         }
-    }
 
-    // تفعيل التكرار
-    if (command === "تكرار") {
+        queue.songs.push({ url });
 
-        if (!player || !isPlaying) {
-            return message.reply("❌ شغّل الموسيقى أولاً.");
+        if (queue.songs.length === 1) {
+            await playSong(message.guild.id);
         }
 
-        if (loop) {
-            return message.reply("🔁 التكرار مفعّل بالفعل.");
-        }
-
-        loop = true;
-
-        return message.reply("🔁 تم تفعيل التكرار المستمر.");
+        return message.reply("🎵 تمت إضافة الرابط إلى قائمة التشغيل.");
     }
 
-    // إلغاء التكرار
-    if (command === "الغاء_التكرار") {
+    const queue = queues.get(message.guild.id);
 
-        if (!loop) {
-            return message.reply("➡️ التكرار غير مفعّل أصلاً.");
-        }
-
-        loop = false;
-
-        return message.reply("✅ تم إلغاء التكرار بنجاح!");
+    if (command === "skip") {
+        if (!queue) return message.reply("❌ لا توجد أغنية.");
+        queue.player.stop();
+        return message.reply("⏭️ تم التخطي.");
     }
 
-    // إيقاف الموسيقى
-    if (command === "ايقاف") {
-
-        loop = false;
-        isPlaying = false;
-
-        if (player) player.stop();
-
-        stopFFmpeg();
-
+    if (command === "stop") {
+        if (!queue) return message.reply("❌ لا يوجد تشغيل.");
+        queue.songs = [];
+        queue.player.stop();
+        queue.connection.destroy();
+        queues.delete(message.guild.id);
         return message.reply("⏹️ تم إيقاف الموسيقى.");
     }
 
-    // مغادرة الروم
-    if (command === "مغادرة") {
-
-        loop = false;
-        isPlaying = false;
-
-        if (player) {
-            player.stop();
-            player = null;
-        }
-
-        stopFFmpeg();
-
-        if (connection) {
-            connection.destroy();
-            connection = null;
-        }
-
-        return message.reply("👋 غادرت الروم الصوتي.");
+    if (command === "pause") {
+        if (!queue) return;
+        queue.player.pause();
+        return message.reply("⏸️ تم الإيقاف المؤقت.");
     }
 
-});
+    if (command === "resume") {
+        if (!queue) return;
+        queue.player.unpause();
+        return message.reply("▶️ تم استكمال التشغيل.");
+    }
 
-// ===============================
-// LOGIN
-// ===============================
+    if (command === "loop") {
+        if (!queue) return message.reply("❌ لا توجد أغنية.");
+        queue.loop = !queue.loop;
+        return message.reply(queue.loop ? "🔁 التكرار مفعل." : "🔁 التكرار متوقف.");
+    }
+});
 
 client.login(process.env.TOKEN);
