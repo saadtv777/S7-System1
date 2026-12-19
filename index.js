@@ -103,7 +103,6 @@ let seasonData = {
     channelId: SEASON_CHANNEL_ID
 };
 
-// تحميل بيانات الموسم
 if (fs.existsSync(SEASON_FILE)) {
     try {
         const saved = JSON.parse(
@@ -122,7 +121,6 @@ if (fs.existsSync(SEASON_FILE)) {
     }
 }
 
-// حفظ البيانات
 function saveSeason() {
     fs.writeFileSync(
         SEASON_FILE,
@@ -130,7 +128,6 @@ function saveSeason() {
     );
 }
 
-// تصميم العداد
 function createSeasonEmbed() {
 
     const remaining = Math.max(
@@ -172,7 +169,6 @@ function createSeasonEmbed() {
         });
 }
 
-// تحديث نفس الرسالة
 async function updateSeason() {
     try {
         if (!seasonData.endTime || !seasonData.messageId) {
@@ -201,7 +197,6 @@ async function updateSeason() {
     }
 }
 
-// بدء الموسم
 async function startSeason(message) {
 
     if (!message.member.permissions.has("Administrator")) {
@@ -286,7 +281,63 @@ client.on("messageCreate", async message => {
 
     const command = args.shift().toLowerCase();
 
-    // قائمة الأوامر
+    // ===============================
+    // SAY COMMAND
+    // ===============================
+
+    if (command === "say") {
+
+        if (!message.member.permissions.has("Administrator")) {
+            return message.reply("❌ هذا الأمر للإدارة فقط.");
+        }
+
+        const match = message.content.match(
+            /^!say\s+<#(\d+)>\s+([\s\S]+)$/i
+        );
+
+        if (!match) {
+            return message.reply(
+                "❌ الاستخدام الصحيح:\n`!say #الروم الرسالة`"
+            );
+        }
+
+        const channelId = match[1];
+        const text = match[2].trim();
+
+        const targetChannel = message.guild.channels.cache.get(channelId);
+
+        if (!targetChannel || !targetChannel.isTextBased()) {
+            return message.reply("❌ الروم المحدد غير صالح.");
+        }
+
+        if (!text) {
+            return message.reply("❌ اكتب الرسالة أولاً.");
+        }
+
+        try {
+
+            await targetChannel.send({
+                content: text,
+                allowedMentions: {
+                    parse: []
+                }
+            });
+
+            await message.delete().catch(() => {});
+
+        } catch (error) {
+
+            console.error("SAY ERROR:", error);
+
+            return message.reply("❌ تعذر إرسال الرسالة.");
+
+        }
+    }
+
+    // ===============================
+    // HELP COMMAND
+    // ===============================
+
     if (command === "الاوامر") {
 
         return message.reply(
@@ -295,18 +346,25 @@ client.on("messageCreate", async message => {
             "`!تكرار` تشغيل التكرار\n" +
             "`!الغاء_التكرار` إلغاء التكرار\n" +
             "`!ايقاف` إيقاف الموسيقى\n" +
-            "`!مغادرة` مغادرة الروم\n\n" +
+            "`!مغادرة` مغادرة الروم\n" +
+            "`!say #الروم الرسالة` إرسال رسالة في روم محدد\n\n" +
             "🦸 **SEASON 5**\n" +
             "`!بدءالسيزون` تشغيل عداد الموسم"
         );
     }
 
-    // بدء عداد الموسم
+    // ===============================
+    // START SEASON
+    // ===============================
+
     if (command === "بدءالسيزون") {
         return startSeason(message);
     }
 
-    // تشغيل الموسيقى
+    // ===============================
+    // PLAY MUSIC
+    // ===============================
+
     if (command === "تشغيل") {
 
         const channel = message.member.voice.channel;
@@ -380,7 +438,10 @@ client.on("messageCreate", async message => {
         }
     }
 
-    // تفعيل التكرار
+    // ===============================
+    // LOOP ON
+    // ===============================
+
     if (command === "تكرار") {
 
         if (!player || !isPlaying) {
@@ -396,7 +457,10 @@ client.on("messageCreate", async message => {
         return message.reply("🔁 تم تفعيل التكرار المستمر.");
     }
 
-    // إلغاء التكرار
+    // ===============================
+    // LOOP OFF
+    // ===============================
+
     if (command === "الغاء_التكرار") {
 
         if (!loop) {
@@ -408,7 +472,10 @@ client.on("messageCreate", async message => {
         return message.reply("✅ تم إلغاء التكرار بنجاح!");
     }
 
-    // إيقاف الموسيقى
+    // ===============================
+    // STOP MUSIC
+    // ===============================
+
     if (command === "ايقاف") {
 
         loop = false;
@@ -421,7 +488,10 @@ client.on("messageCreate", async message => {
         return message.reply("⏹️ تم إيقاف الموسيقى.");
     }
 
-    // مغادرة الروم
+    // ===============================
+    // LEAVE VOICE
+    // ===============================
+
     if (command === "مغادرة") {
 
         loop = false;
@@ -443,59 +513,6 @@ client.on("messageCreate", async message => {
     }
 
 });
-
-    // ===============================
-    // SAY COMMAND - S7 SYSTEM
-    // ===============================
-
-    if (command === "say") {
-
-        if (!message.member.permissions.has("Administrator")) {
-            return message.reply("❌ هذا الأمر للإدارة فقط.");
-        }
-
-        const match = message.content.match(
-            /^!say\s+<#(\d+)>\s+([\s\S]+)$/i
-        );
-
-        if (!match) {
-            return message.reply(
-                "❌ الاستخدام الصحيح:\n`!say #الروم الرسالة`"
-            );
-        }
-
-        const channelId = match[1];
-        const text = match[2].trim();
-
-        const targetChannel = message.guild.channels.cache.get(channelId);
-
-        if (!targetChannel || !targetChannel.isTextBased()) {
-            return message.reply("❌ الروم المحدد غير صالح.");
-        }
-
-        if (!text) {
-            return message.reply("❌ اكتب الرسالة أولاً.");
-        }
-
-        try {
-
-            await targetChannel.send({
-                content: text,
-                allowedMentions: {
-                    parse: []
-                }
-            });
-
-            await message.delete().catch(() => {});
-
-        } catch (error) {
-
-            console.error("SAY ERROR:", error);
-
-            return message.reply("❌ تعذر إرسال الرسالة.");
-
-        }
-    }
 
 // ===============================
 // LOGIN
