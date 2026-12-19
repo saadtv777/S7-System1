@@ -6,16 +6,17 @@ const {
 } = require("discord.js");
 
 const {
-    joinVoiceChannel,
-    createAudioPlayer,
-    createAudioResource,
-    AudioPlayerStatus,
-    VoiceConnectionStatus,
-    NoSubscriberBehavior,
-    entersState
-} = require("@discordjs/voice");
+    DisTube,
+    DisTubeError
+} = require("distube");
 
-const play = require("play-dl");
+const {
+    DiscordJSAdapter
+} = require("@distube/discordjs");
+
+const {
+    YouTubePlugin
+} = require("@distube/youtube");
 
 const client = new Client({
     intents: [
@@ -26,238 +27,112 @@ const client = new Client({
     ]
 });
 
-const queues = new Map();
-
-client.once("ready", () => {
-    console.log("================================");
-    console.log("S7 SYSTEM MUSIC ONLINE");
-    console.log(client.user.tag);
-    console.log("================================");
+const distube = new DisTube({
+    adapter: new DiscordJSAdapter(client),
+    plugins: [
+        new YouTubePlugin()
+    ]
 });
 
-async function startSong(guildId) {
-    const queue = queues.get(guildId);
+const loops = new Map();
 
-    if (!queue || queue.songs.length === 0) return;
-
-    const song = queue.songs[0];
-
-    try {
-        console.log("Loading:", song.url);
-
-        const stream = await play.stream(song.url);
-
-        const resource = createAudioResource(
-            stream.stream,
-            {
-                inputType: stream.type
-            }
-        );
-
-        queue.player.play(resource);
-
-        console.log("Audio Started Successfully");
-
-    } catch (error) {
-        console.error("PLAY ERROR:", error);
-
-        queue.songs.shift();
-
-        await startSong(guildId);
-    }
-}
+client.once("ready", () => {
+    console.log("S7 MUSIC ONLINE");
+    console.log(client.user.tag);
+});
 
 client.on("messageCreate", async message => {
+
     if (!message.guild || message.author.bot) return;
 
-    const args = message.content.trim().split(/\s+/);
+    if (!message.content.startsWith("!")) return;
+
+    const args = message.content.slice(1).trim().split(/\s+/);
     const command = args.shift().toLowerCase();
 
-    if (!command.startsWith("!")) return;
+    try {
 
-    let queue = queues.get(message.guild.id);
+        // PLAY
+        if (command === "play") {
 
-    // PLAY
-    if (command === "!play") {
+            const url = args[0];
 
-        const url = args[0];
-
-        if (!url) {
-            return message.reply("❌ أرسل رابط YouTube.");
-        }
-
-        if (play.yt_validate(url) !== "video") {
-            return message.reply("❌ رابط YouTube غير صالح.");
-        }
-
-        const voice = message.member.voice.channel;
-
-        if (!voice) {
-            return message.reply("❌ ادخل روم صوتي أولاً.");
-        }
-
-        try {
-            if (!queue) {
-
-                const connection = joinVoiceChannel({
-                    channelId: voice.id,
-                    guildId: message.guild.id,
-                    adapterCreator: message.guild.voiceAdapterCreator,
-                    selfDeaf: false
-                });
-
-                const player = createAudioPlayer({
-                    behaviors: {
-                        noSubscriber: NoSubscriberBehavior.Play
-                    }
-                });
-
-                connection.subscribe(player);
-
-                queue = {
-                    connection,
-                    player,
-                    songs: [],
-                    loop: false,
-                    skipOnce: false,
-                    busy: false
-                };
-
-                queues.set(message.guild.id, queue);
-
-                player.on(AudioPlayerStatus.Idle, async () => {
-
-                    if (queue.skipOnce) {
-                        queue.skipOnce = false;
-                        queue.songs.shift();
-                    } else if (!queue.loop) {
-                        queue.songs.shift();
-                    }
-
-                    await startSong(message.guild.id);
-                });
-
-                player.on("error", async error => {
-                    console.error("PLAYER ERROR:", error);
-
-                    queue.songs.shift();
-                    await startSong(message.guild.id);
-                });
-
-                connection.on("error", error => {
-                    console.error("VOICE ERROR:", error);
-                });
-
-                await entersState(
-                    connection,
-                    VoiceConnectionStatus.Ready,
-                    30000
-                );
+            if (!url) {
+                return message.reply("❌ أرسل رابط YouTube.");
             }
 
-            queue.songs.push({
-                url: url
-            });
+            const voice = message.member.voice.channel;
 
-            if (queue.songs.length === 1) {
-                await startSong(message.guild.id);
+            if (!voice) {
+                return message.reply("❌ ادخل روم صوتي أولاً.");
             }
 
-            return message.reply("🎵 تمت إضافة الأغنية إلى قائمة التشغيل.");
+            await message.reply("⏳ جاري تجهيز الأغنية...");
 
-        } catch (error) {
-            console.error("CONNECTION ERROR:", error);
+            await distube.play(voice, url);
 
-            return message.reply("❌ تعذر الاتصال أو تشغيل الصوت.");
-        }
-    }
-
-    // SKIP
-    if (command === "!skip") {
-
-        if (!queue || !queue.songs.length) {
-            return message.reply("❌ لا توجد أغنية.");
+            return;
         }
 
-        queue.skipOnce = true;
-        queue.player.stop();
-
-        return message.reply("⏭️ تم تخطي الأغنية.");
-    }
-
-    // STOP
-    if (command === "!stop") {
+        const queue = distube.getQueue(message.guild.id);
 
         if (!queue) {
-            return message.reply("❌ لا توجد موسيقى.");
+            return message.reply("❌ لا توجد أغنية تعمل حالياً.");
         }
 
-        queue.songs = [];
-        queue.loop = false;
-
-        queues.delete(message.guild.id);
-
-        queue.player.stop();
-        queue.connection.destroy();
-
-        return message.reply("⏹️ تم إيقاف الموسيقى.");
-    }
-
-    // PAUSE
-    if (command === "!pause") {
-
-        if (!queue) return;
-
-        queue.player.pause();
-
-        return message.reply("⏸️ تم إيقاف الموسيقى مؤقتاً.");
-    }
-
-    // RESUME
-    if (command === "!resume") {
-
-        if (!queue) return;
-
-        queue.player.unpause();
-
-        return message.reply("▶️ تم استكمال الموسيقى.");
-    }
-
-    // LOOP
-    if (command === "!loop") {
-
-        if (!queue) {
-            return message.reply("❌ لا توجد أغنية.");
+        // SKIP
+        if (command === "skip") {
+            await queue.skip();
+            return message.reply("⏭️ تم التخطي.");
         }
 
-        queue.loop = !queue.loop;
+        // STOP
+        if (command === "stop") {
+            await queue.stop();
+            loops.delete(message.guild.id);
+            return message.reply("⏹️ تم إيقاف الموسيقى.");
+        }
+
+        // PAUSE
+        if (command === "pause") {
+            await queue.pause();
+            return message.reply("⏸️ تم الإيقاف المؤقت.");
+        }
+
+        // RESUME
+        if (command === "resume") {
+            await queue.resume();
+            return message.reply("▶️ تم استكمال الموسيقى.");
+        }
+
+        // LOOP
+        if (command === "loop") {
+
+            const enabled = !loops.get(message.guild.id);
+
+            loops.set(message.guild.id, enabled);
+
+            queue.setRepeat(enabled ? "song" : "off");
+
+            return message.reply(
+                enabled
+                    ? "🔁 تم تفعيل تكرار الأغنية."
+                    : "🔁 تم إلغاء التكرار."
+            );
+        }
+
+    } catch (error) {
+
+        console.error("S7 MUSIC ERROR:", error);
 
         return message.reply(
-            queue.loop
-                ? "🔁 تم تفعيل التكرار."
-                : "🔁 تم إلغاء التكرار."
-        );
+            "❌ تعذر تنفيذ الأمر. راجع Console."
+        ).catch(() => {});
+
     }
 
-    // QUEUE
-    if (command === "!queue") {
-
-        if (!queue || !queue.songs.length) {
-            return message.reply("📭 قائمة التشغيل فارغة.");
-        }
-
-        const list = queue.songs.map(
-            (song, index) => `${index + 1}. ${song.url}`
-        ).join("\n");
-
-        return message.reply(`🎵 قائمة التشغيل:\n${list}`);
-    }
 });
 
 client.on("error", console.error);
-
-process.on("unhandledRejection", error => {
-    console.error("UNHANDLED:", error);
-});
 
 client.login(process.env.TOKEN);
