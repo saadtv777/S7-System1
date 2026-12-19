@@ -38,6 +38,8 @@ let player = null;
 let ffmpegProcess = null;
 let loop = false;
 let isPlaying = false;
+let currentPosition = 0;
+let musicStartedAt = 0;
 const audioPath = path.join(__dirname, "audio.m4a");
 function stopFFmpeg() {
     if (ffmpegProcess) {
@@ -45,14 +47,24 @@ function stopFFmpeg() {
         ffmpegProcess = null;
     }
 }
-function playMusic() {
+function getCurrentPosition() {
+    if (!isPlaying) return currentPosition;
+    return currentPosition +
+        (Date.now() - musicStartedAt) / 1000;
+}
+function playMusic(startAt = 0) {
     if (!player || !fs.existsSync(audioPath) || !ffmpeg) {
         console.error("Audio file or FFmpeg missing");
         return;
     }
     stopFFmpeg();
+    currentPosition = Math.max(0, startAt);
+    musicStartedAt = Date.now();
     ffmpegProcess = spawn(ffmpeg, [
+        "-hide_banner",
+        "-loglevel", "error",
         "-re",
+        "-ss", String(currentPosition),
         "-i", audioPath,
         "-f", "s16le",
         "-ar", "48000",
@@ -255,6 +267,8 @@ client.on("messageCreate", async message => {
             "`!تشغيل` تشغيل الموسيقى أو رفع أغنية جديدة\n" +
             "`!تكرار` تشغيل التكرار\n" +
             "`!الغاء_التكرار` إلغاء التكرار\n" +
+            "`!رجوع` الرجوع 5 ثوانٍ ⏪\n" +
+            "`!تقديم` التقديم 5 ثوانٍ ⏩\n" +
             "`!ايقاف` إيقاف الموسيقى\n" +
             "`!مغادرة` مغادرة الروم\n" +
             "`!say #الروم الرسالة` إرسال رسالة في روم محدد\n\n" +
@@ -278,7 +292,6 @@ client.on("messageCreate", async message => {
         }
         const attachment = message.attachments.first();
         try {
-            // رفع أغنية جديدة
             if (attachment) {
                 if (!message.member.permissions.has("Administrator")) {
                     return message.reply("❌ رفع الأغاني للإدارة فقط.");
@@ -300,15 +313,14 @@ client.on("messageCreate", async message => {
                 fs.writeFileSync(tempPath, buffer);
                 fs.renameSync(tempPath, audioPath);
             }
-            // التأكد من وجود الأغنية
             if (!fs.existsSync(audioPath)) {
                 return message.reply(
                     "❌ لا توجد أغنية محفوظة. أرفق ملف M4A مع الأمر."
                 );
             }
-            // إيقاف الأغنية السابقة
             loop = false;
             isPlaying = false;
+            currentPosition = 0;
             stopFFmpeg();
             if (player) {
                 player.stop();
@@ -318,7 +330,6 @@ client.on("messageCreate", async message => {
                 connection.destroy();
                 connection = null;
             }
-            // الاتصال بالروم الصوتي
             connection = joinVoiceChannel({
                 channelId: voiceChannel.id,
                 guildId: message.guild.id,
@@ -334,21 +345,21 @@ client.on("messageCreate", async message => {
             connection.subscribe(player);
             player.on(AudioPlayerStatus.Idle, () => {
                 isPlaying = false;
-                if (loop && connection) {
+                stopFFmpeg();
+                if (loop && connection && player) {
                     setTimeout(() => {
                         if (loop && connection && player) {
-                            playMusic();
+                            playMusic(0);
                         }
                     }, 500);
-                } else {
-                    stopFFmpeg();
                 }
             });
             player.on("error", error => {
                 console.error("Player error:", error);
+                isPlaying = false;
                 stopFFmpeg();
             });
-            playMusic();
+            playMusic(0);
             return message.reply(
                 attachment
                     ? "🎵 تم حفظ الأغنية الجديدة وتشغيلها!"
@@ -385,11 +396,37 @@ client.on("messageCreate", async message => {
         return message.reply("✅ تم إلغاء التكرار بنجاح!");
     }
     // ===============================
+    // BACKWARD 5 SECONDS
+    // ===============================
+    if (command === "رجوع") {
+        if (!player || !isPlaying) {
+            return message.reply("❌ شغّل الموسيقى أولاً.");
+        }
+        const newPosition = Math.max(
+            0,
+            getCurrentPosition() - 5
+        );
+        playMusic(newPosition);
+        return message.reply("⏪ تم الرجوع 5 ثوانٍ.");
+    }
+    // ===============================
+    // FORWARD 5 SECONDS
+    // ===============================
+    if (command === "تقديم") {
+        if (!player || !isPlaying) {
+            return message.reply("❌ شغّل الموسيقى أولاً.");
+        }
+        const newPosition = getCurrentPosition() + 5;
+        playMusic(newPosition);
+        return message.reply("⏩ تم التقديم 5 ثوانٍ.");
+    }
+    // ===============================
     // STOP MUSIC
     // ===============================
     if (command === "ايقاف") {
         loop = false;
         isPlaying = false;
+        currentPosition = 0;
         if (player) player.stop();
         stopFFmpeg();
         return message.reply("⏹️ تم إيقاف الموسيقى.");
@@ -400,6 +437,7 @@ client.on("messageCreate", async message => {
     if (command === "مغادرة") {
         loop = false;
         isPlaying = false;
+        currentPosition = 0;
         if (player) {
             player.stop();
             player = null;
