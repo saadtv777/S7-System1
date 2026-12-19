@@ -444,6 +444,59 @@ client.on("messageCreate", async message => {
 
 });
 
+    // ===============================
+    // SAY COMMAND - S7 SYSTEM
+    // ===============================
+
+    if (command === "say") {
+
+        if (!message.member.permissions.has("Administrator")) {
+            return message.reply("❌ هذا الأمر للإدارة فقط.");
+        }
+
+        const match = message.content.match(
+            /^!say\s+<#(\d+)>\s+([\s\S]+)$/i
+        );
+
+        if (!match) {
+            return message.reply(
+                "❌ الاستخدام الصحيح:\n`!say #الروم الرسالة`"
+            );
+        }
+
+        const channelId = match[1];
+        const text = match[2].trim();
+
+        const targetChannel = message.guild.channels.cache.get(channelId);
+
+        if (!targetChannel || !targetChannel.isTextBased()) {
+            return message.reply("❌ الروم المحدد غير صالح.");
+        }
+
+        if (!text) {
+            return message.reply("❌ اكتب الرسالة أولاً.");
+        }
+
+        try {
+
+            await targetChannel.send({
+                content: text,
+                allowedMentions: {
+                    parse: []
+                }
+            });
+
+            await message.delete().catch(() => {});
+
+        } catch (error) {
+
+            console.error("SAY ERROR:", error);
+
+            return message.reply("❌ تعذر إرسال الرسالة.");
+
+        }
+    }
+
 // ===============================
 // LOGIN
 // ===============================
