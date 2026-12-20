@@ -586,6 +586,34 @@ setInterval(() => {
 }, TOP_UPDATE_INTERVAL);
 
 // =====================================
+// TOP COMMAND
+// =====================================
+
+if (command === "توب") {
+
+    try {
+
+        const embed = await createTopEmbed(
+            message.guild
+        );
+
+        return message.reply({
+            embeds: [embed]
+        });
+
+    } catch (error) {
+
+        console.error("TOP ERROR:", error);
+
+        return message.reply(
+            "❌ حدث خطأ أثناء تحميل التوبات."
+        );
+    }
+}
+
+"`!توب` عرض أفضل 5 أعضاء في الشات والفويس\n"
+
+// =====================================
 // LOAD MINECRAFT DATA
 // =====================================
 
