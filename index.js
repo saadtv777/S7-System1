@@ -308,6 +308,34 @@ let topData = {
     sessions: {}
 };
 
+// =====================================
+// S7 TOP COMMAND
+// =====================================
+
+if (command === "توب") {
+
+    console.log("S7 TOP COMMAND RECEIVED");
+
+    try {
+
+        const embed = await createTopEmbed(message.guild);
+
+        await message.reply({
+            embeds: [embed]
+        });
+
+    } catch (error) {
+
+        console.error("TOP ERROR:", error);
+
+        await message.reply(
+            "❌ حدث خطأ في نظام التوبات."
+        );
+    }
+
+    return;
+}
+
 // LOAD DATA
 
 if (fs.existsSync(TOP_FILE)) {
