@@ -295,6 +295,297 @@ let mcNewsData = {
 let mcNewsChecking = false;
 
 // =====================================
+// S7 TOP 5 SYSTEM
+// =====================================
+
+const TOP_FILE = path.join(
+    __dirname,
+    "s7_top_data.json"
+);
+
+const TOP_UPDATE_INTERVAL = 5 * 60 * 1000;
+
+let topData = {
+    chat: {},
+    voice: {},
+    activeVoice: {}
+};
+
+// LOAD TOP DATA
+
+if (fs.existsSync(TOP_FILE)) {
+    try {
+        const saved = JSON.parse(
+            fs.readFileSync(TOP_FILE, "utf8")
+        );
+
+        topData = {
+            ...topData,
+            ...saved
+        };
+
+    } catch (error) {
+        console.error("TOP DATA ERROR:", error);
+    }
+}
+
+// SAVE TOP DATA
+
+function saveTopData() {
+    try {
+        fs.writeFileSync(
+            TOP_FILE,
+            JSON.stringify(topData, null, 2)
+        );
+    } catch (error) {
+        console.error("TOP SAVE ERROR:", error);
+    }
+}
+
+// FORMAT VOICE TIME
+
+function formatVoiceTime(seconds) {
+
+    const hours = Math.floor(seconds / 3600);
+
+    const minutes = Math.floor(
+        (seconds % 3600) / 60
+    );
+
+    return `${hours} ساعة ${minutes} دقيقة`;
+}
+
+// COUNT CHAT
+
+function countChat(memberId) {
+
+    if (!topData.chat[memberId]) {
+        topData.chat[memberId] = 0;
+    }
+
+    topData.chat[memberId]++;
+
+}
+
+// VOICE TRACKING
+
+client.on("voiceStateUpdate", (oldState, newState) => {
+
+    const userId = newState.id;
+
+    const guildId = newState.guild.id;
+
+    if (oldState.channelId === newState.channelId) return;
+
+    // LEFT OLD CHANNEL
+
+    if (oldState.channelId) {
+
+        const key = `${guildId}_${userId}`;
+
+        const started = topData.activeVoice[key];
+
+        if (started) {
+
+            const elapsed = Math.floor(
+                (Date.now() - started) / 1000
+            );
+
+            if (!topData.voice[userId]) {
+                topData.voice[userId] = 0;
+            }
+
+            topData.voice[userId] += Math.max(
+                0,
+                elapsed
+            );
+
+            delete topData.activeVoice[key];
+        }
+    }
+
+    // JOINED NEW CHANNEL
+
+    if (newState.channelId) {
+
+        const key = `${guildId}_${userId}`;
+
+        topData.activeVoice[key] = Date.now();
+    }
+
+    saveTopData();
+
+});
+
+// CHAT TRACKING
+
+client.on("messageCreate", message => {
+
+    if (!message.guild || message.author.bot) return;
+
+    countChat(message.author.id);
+
+    saveTopData();
+
+});
+
+// RECOVER ACTIVE VOICE SESSIONS
+
+client.once("ready", () => {
+
+    topData.activeVoice = {};
+
+    for (const guild of client.guilds.cache.values()) {
+
+        for (const [memberId, voiceState] of guild.voiceStates.cache) {
+
+            if (voiceState.channelId) {
+
+                const key = `${guild.id}_${memberId}`;
+
+                topData.activeVoice[key] = Date.now();
+            }
+        }
+    }
+
+    saveTopData();
+
+});
+
+// CREATE TOP EMBED
+
+async function createTopEmbed(guild) {
+
+    const chatTop = Object.entries(topData.chat)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5);
+
+    const voiceTop = Object.entries(topData.voice)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5);
+
+    const medals = [
+        "🥇",
+        "🥈",
+        "🥉",
+        "🏅",
+        "🏅"
+    ];
+
+    let chatText = "";
+    let voiceText = "";
+
+    for (let i = 0; i < 5; i++) {
+
+        if (chatTop[i]) {
+
+            const member = await guild.members.fetch(
+                chatTop[i][0]
+            ).catch(() => null);
+
+            chatText +=
+                `${medals[i]} ${member ? member.user.username : "عضو غير موجود"} — **${chatTop[i][1].toLocaleString("en-US")}** رسالة\n`;
+
+        } else {
+
+            chatText += `${medals[i]} — فارغ\n`;
+        }
+
+        if (voiceTop[i]) {
+
+            const member = await guild.members.fetch(
+                voiceTop[i][0]
+            ).catch(() => null);
+
+            voiceText +=
+                `${medals[i]} ${member ? member.user.username : "عضو غير موجود"} — **${formatVoiceTime(voiceTop[i][1])}**\n`;
+
+        } else {
+
+            voiceText += `${medals[i]} — فارغ\n`;
+        }
+    }
+
+    // INCLUDE CURRENT ACTIVE VOICE TIME
+
+    const currentVoice = {};
+
+    for (const [key, started] of Object.entries(topData.activeVoice)) {
+
+        const parts = key.split("_");
+
+        const memberId = parts[1];
+
+        const elapsed = Math.floor(
+            (Date.now() - started) / 1000
+        );
+
+        currentVoice[memberId] =
+            (currentVoice[memberId] || 0) + elapsed;
+    }
+
+    const finalVoice = { ...topData.voice };
+
+    for (const [id, seconds] of Object.entries(currentVoice)) {
+
+        finalVoice[id] =
+            (finalVoice[id] || 0) + seconds;
+    }
+
+    const updatedVoiceTop = Object.entries(finalVoice)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5);
+
+    voiceText = "";
+
+    for (let i = 0; i < 5; i++) {
+
+        if (updatedVoiceTop[i]) {
+
+            const member = await guild.members.fetch(
+                updatedVoiceTop[i][0]
+            ).catch(() => null);
+
+            voiceText +=
+                `${medals[i]} ${member ? member.user.username : "عضو غير موجود"} — **${formatVoiceTime(updatedVoiceTop[i][1])}**\n`;
+
+        } else {
+
+            voiceText += `${medals[i]} — فارغ\n`;
+        }
+    }
+
+    return new EmbedBuilder()
+        .setColor("#5865F2")
+        .setAuthor({
+            name: "S7 SYSTEM LEADERBOARDS"
+        })
+        .setTitle("🏆 TOP 5")
+        .addFields(
+            {
+                name: "💬 TOP CHAT",
+                value: chatText,
+                inline: false
+            },
+            {
+                name: "🎙️ TOP VOICE",
+                value: voiceText,
+                inline: false
+            }
+        )
+        .setFooter({
+            text: "S7 SYSTEM • LIVE STATISTICS"
+        })
+        .setTimestamp();
+}
+
+// AUTO SAVE
+
+setInterval(() => {
+    saveTopData();
+}, TOP_UPDATE_INTERVAL);
+
+// =====================================
 // LOAD MINECRAFT DATA
 // =====================================
 
