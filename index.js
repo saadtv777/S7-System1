@@ -295,23 +295,20 @@ let mcNewsData = {
 let mcNewsChecking = false;
 
 // =====================================
-// S7 TOP 5 SYSTEM
+// S7 SYSTEM - TOP 5 ENGINE
 // =====================================
 
-const TOP_FILE = path.join(
-    __dirname,
-    "s7_top_data.json"
-);
+const TOP_FILE = path.join(__dirname, "s7_top_data.json");
 
-const TOP_UPDATE_INTERVAL = 5 * 60 * 1000;
+const TOP_SAVE_INTERVAL = 60 * 1000;
 
 let topData = {
     chat: {},
     voice: {},
-    activeVoice: {}
+    sessions: {}
 };
 
-// LOAD TOP DATA
+// LOAD DATA
 
 if (fs.existsSync(TOP_FILE)) {
     try {
@@ -323,13 +320,12 @@ if (fs.existsSync(TOP_FILE)) {
             ...topData,
             ...saved
         };
-
     } catch (error) {
-        console.error("TOP DATA ERROR:", error);
+        console.error("TOP LOAD ERROR:", error);
     }
 }
 
-// SAVE TOP DATA
+// SAVE DATA
 
 function saveTopData() {
     try {
@@ -342,9 +338,51 @@ function saveTopData() {
     }
 }
 
-// FORMAT VOICE TIME
+// GET MEMBER KEY
 
-function formatVoiceTime(seconds) {
+function getTopKey(guildId, userId) {
+    return `${guildId}_${userId}`;
+}
+
+// ADD VOICE TIME
+
+function addVoiceTime(guildId, userId, seconds) {
+
+    const key = getTopKey(guildId, userId);
+
+    if (!topData.voice[key]) {
+        topData.voice[key] = 0;
+    }
+
+    topData.voice[key] += seconds;
+}
+
+// CLOSE VOICE SESSION
+
+function closeVoiceSession(guildId, userId) {
+
+    const key = getTopKey(guildId, userId);
+
+    const started = topData.sessions[key];
+
+    if (!started) return;
+
+    const elapsed = Math.floor(
+        (Date.now() - started) / 1000
+    );
+
+    addVoiceTime(
+        guildId,
+        userId,
+        Math.max(0, elapsed)
+    );
+
+    delete topData.sessions[key];
+}
+
+// FORMAT TIME
+
+function formatTopTime(seconds) {
 
     const hours = Math.floor(seconds / 3600);
 
@@ -352,70 +390,8 @@ function formatVoiceTime(seconds) {
         (seconds % 3600) / 60
     );
 
-    return `${hours} ساعة ${minutes} دقيقة`;
+    return `${hours} ساعة و ${minutes} دقيقة`;
 }
-
-// COUNT CHAT
-
-function countChat(memberId) {
-
-    if (!topData.chat[memberId]) {
-        topData.chat[memberId] = 0;
-    }
-
-    topData.chat[memberId]++;
-
-}
-
-// VOICE TRACKING
-
-client.on("voiceStateUpdate", (oldState, newState) => {
-
-    const userId = newState.id;
-
-    const guildId = newState.guild.id;
-
-    if (oldState.channelId === newState.channelId) return;
-
-    // LEFT OLD CHANNEL
-
-    if (oldState.channelId) {
-
-        const key = `${guildId}_${userId}`;
-
-        const started = topData.activeVoice[key];
-
-        if (started) {
-
-            const elapsed = Math.floor(
-                (Date.now() - started) / 1000
-            );
-
-            if (!topData.voice[userId]) {
-                topData.voice[userId] = 0;
-            }
-
-            topData.voice[userId] += Math.max(
-                0,
-                elapsed
-            );
-
-            delete topData.activeVoice[key];
-        }
-    }
-
-    // JOINED NEW CHANNEL
-
-    if (newState.channelId) {
-
-        const key = `${guildId}_${userId}`;
-
-        topData.activeVoice[key] = Date.now();
-    }
-
-    saveTopData();
-
-});
 
 // CHAT TRACKING
 
@@ -423,28 +399,68 @@ client.on("messageCreate", message => {
 
     if (!message.guild || message.author.bot) return;
 
-    countChat(message.author.id);
+    const key = getTopKey(
+        message.guild.id,
+        message.author.id
+    );
+
+    if (!topData.chat[key]) {
+        topData.chat[key] = 0;
+    }
+
+    topData.chat[key]++;
+
+});
+
+// VOICE TRACKING
+
+client.on("voiceStateUpdate", (oldState, newState) => {
+
+    const member = newState.member || oldState.member;
+
+    if (!member || member.user.bot) return;
+
+    const guildId = newState.guild.id;
+    const userId = member.id;
+
+    if (oldState.channelId === newState.channelId) return;
+
+    if (oldState.channelId) {
+        closeVoiceSession(guildId, userId);
+    }
+
+    if (newState.channelId) {
+
+        const key = getTopKey(guildId, userId);
+
+        topData.sessions[key] = Date.now();
+    }
 
     saveTopData();
 
 });
 
-// RECOVER ACTIVE VOICE SESSIONS
+// RESTORE VOICE SESSIONS
 
-client.once("ready", () => {
-
-    topData.activeVoice = {};
+client.on("ready", () => {
 
     for (const guild of client.guilds.cache.values()) {
 
         for (const [memberId, voiceState] of guild.voiceStates.cache) {
 
-            if (voiceState.channelId) {
+            if (!voiceState.channelId) continue;
 
-                const key = `${guild.id}_${memberId}`;
+            const member = voiceState.member;
 
-                topData.activeVoice[key] = Date.now();
-            }
+            if (!member || member.user.bot) continue;
+
+            const key = getTopKey(
+                guild.id,
+                memberId
+            );
+
+            // Start a new session from bot startup.
+            topData.sessions[key] = Date.now();
         }
     }
 
@@ -452,108 +468,92 @@ client.once("ready", () => {
 
 });
 
-// CREATE TOP EMBED
+// GET TOP EMBED
 
 async function createTopEmbed(guild) {
 
-    const chatTop = Object.entries(topData.chat)
+    const chatMembers = Object.entries(topData.chat)
+        .filter(([key]) => key.startsWith(guild.id + "_"))
         .sort((a, b) => b[1] - a[1])
         .slice(0, 5);
 
-    const voiceTop = Object.entries(topData.voice)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5);
+    const voiceMembers = [];
 
-    const medals = [
-        "🥇",
-        "🥈",
-        "🥉",
-        "🏅",
-        "🏅"
-    ];
+    for (const [key, seconds] of Object.entries(topData.voice)) {
 
-    let chatText = "";
-    let voiceText = "";
+        if (!key.startsWith(guild.id + "_")) continue;
 
-    for (let i = 0; i < 5; i++) {
-
-        if (chatTop[i]) {
-
-            const member = await guild.members.fetch(
-                chatTop[i][0]
-            ).catch(() => null);
-
-            chatText +=
-                `${medals[i]} ${member ? member.user.username : "عضو غير موجود"} — **${chatTop[i][1].toLocaleString("en-US")}** رسالة\n`;
-
-        } else {
-
-            chatText += `${medals[i]} — فارغ\n`;
-        }
-
-        if (voiceTop[i]) {
-
-            const member = await guild.members.fetch(
-                voiceTop[i][0]
-            ).catch(() => null);
-
-            voiceText +=
-                `${medals[i]} ${member ? member.user.username : "عضو غير موجود"} — **${formatVoiceTime(voiceTop[i][1])}**\n`;
-
-        } else {
-
-            voiceText += `${medals[i]} — فارغ\n`;
-        }
+        voiceMembers.push([key, seconds]);
     }
 
-    // INCLUDE CURRENT ACTIVE VOICE TIME
+    // INCLUDE ACTIVE VOICE TIME
 
-    const currentVoice = {};
+    for (const [key, started] of Object.entries(topData.sessions)) {
 
-    for (const [key, started] of Object.entries(topData.activeVoice)) {
-
-        const parts = key.split("_");
-
-        const memberId = parts[1];
+        if (!key.startsWith(guild.id + "_")) continue;
 
         const elapsed = Math.floor(
             (Date.now() - started) / 1000
         );
 
-        currentVoice[memberId] =
-            (currentVoice[memberId] || 0) + elapsed;
-    }
+        const existing = voiceMembers.find(
+            item => item[0] === key
+        );
 
-    const finalVoice = { ...topData.voice };
-
-    for (const [id, seconds] of Object.entries(currentVoice)) {
-
-        finalVoice[id] =
-            (finalVoice[id] || 0) + seconds;
-    }
-
-    const updatedVoiceTop = Object.entries(finalVoice)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5);
-
-    voiceText = "";
-
-    for (let i = 0; i < 5; i++) {
-
-        if (updatedVoiceTop[i]) {
-
-            const member = await guild.members.fetch(
-                updatedVoiceTop[i][0]
-            ).catch(() => null);
-
-            voiceText +=
-                `${medals[i]} ${member ? member.user.username : "عضو غير موجود"} — **${formatVoiceTime(updatedVoiceTop[i][1])}**\n`;
-
+        if (existing) {
+            existing[1] += elapsed;
         } else {
-
-            voiceText += `${medals[i]} — فارغ\n`;
+            voiceMembers.push([key, elapsed]);
         }
     }
+
+    voiceMembers.sort((a, b) => b[1] - a[1]);
+
+    const voiceTop = voiceMembers.slice(0, 5);
+
+    const medals = ["🥇", "🥈", "🥉", "🏅", "🏅"];
+
+    async function buildList(entries, type) {
+
+        let result = "";
+
+        for (let i = 0; i < 5; i++) {
+
+            const entry = entries[i];
+
+            if (!entry) {
+                result += `${medals[i]} — لا يوجد عضو\n`;
+                continue;
+            }
+
+            const userId = entry[0].split("_").slice(1).join("_");
+
+            const member = await guild.members.fetch(userId)
+                .catch(() => null);
+
+            const username = member
+                ? member.user.username
+                : "عضو غير موجود";
+
+            const value = type === "chat"
+                ? `${entry[1].toLocaleString("en-US")} رسالة`
+                : formatTopTime(entry[1]);
+
+            result += `${medals[i]} **${username}**\n┗ ${value}\n\n`;
+        }
+
+        return result;
+    }
+
+    const chatText = await buildList(
+        chatMembers,
+        "chat"
+    );
+
+    const voiceText = await buildList(
+        voiceTop,
+        "voice"
+    );
 
     return new EmbedBuilder()
         .setColor("#5865F2")
@@ -561,6 +561,9 @@ async function createTopEmbed(guild) {
             name: "S7 SYSTEM LEADERBOARDS"
         })
         .setTitle("🏆 TOP 5")
+        .setDescription(
+            "أفضل الأعضاء نشاطاً في السيرفر"
+        )
         .addFields(
             {
                 name: "💬 TOP CHAT",
@@ -574,7 +577,7 @@ async function createTopEmbed(guild) {
             }
         )
         .setFooter({
-            text: "S7 SYSTEM • LIVE STATISTICS"
+            text: "S7 SYSTEM • TOP 5"
         })
         .setTimestamp();
 }
@@ -582,36 +585,37 @@ async function createTopEmbed(guild) {
 // AUTO SAVE
 
 setInterval(() => {
-    saveTopData();
-}, TOP_UPDATE_INTERVAL);
 
-// =====================================
-// TOP COMMAND
-// =====================================
+    // Accumulate active sessions before saving.
 
-if (command === "توب") {
+    for (const [key, started] of Object.entries(topData.sessions)) {
 
-    try {
-
-        const embed = await createTopEmbed(
-            message.guild
+        const elapsed = Math.floor(
+            (Date.now() - started) / 1000
         );
 
-        return message.reply({
-            embeds: [embed]
-        });
+        if (elapsed > 0) {
 
-    } catch (error) {
+            const parts = key.split("_");
 
-        console.error("TOP ERROR:", error);
+            const guildId = parts.shift();
+            const userId = parts.join("_");
 
-        return message.reply(
-            "❌ حدث خطأ أثناء تحميل التوبات."
-        );
+            addVoiceTime(
+                guildId,
+                userId,
+                elapsed
+            );
+
+            topData.sessions[key] = Date.now();
+        }
     }
-}
 
-"`!توب` عرض أفضل 5 أعضاء في الشات والفويس\n"
+    saveTopData();
+
+}, TOP_SAVE_INTERVAL);
+
+"`!توب` عرض أفضل 5 شات وفويس\n"
 
 // =====================================
 // LOAD MINECRAFT DATA
